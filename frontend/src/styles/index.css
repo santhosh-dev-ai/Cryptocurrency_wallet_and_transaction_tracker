@@ -1,0 +1,167 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #040404;
+    color: #e5e2e1;
+    font-family: 'Inter', sans-serif;
+  }
+}
+
+/* Glassmorphism Cyber Card Panel */
+.glass-panel {
+  background: rgba(28, 27, 27, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(0, 245, 255, 0.12);
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+}
+
+.glass-panel-heavy {
+  background: rgba(14, 14, 14, 0.85);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(0, 245, 255, 0.18);
+  box-shadow: 0 16px 48px 0 rgba(0, 0, 0, 0.7);
+}
+
+/* Atmospheric Mesh Gradients */
+.mesh-gradient {
+  background-image: radial-gradient(at 0% 0%, rgba(35, 35, 35, 0.15) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(15, 15, 15, 0.1) 0px, transparent 50%);
+}
+
+.mesh-gradient-danger {
+  background-image: radial-gradient(at 0% 0%, rgba(40, 40, 40, 0.15) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(20, 20, 20, 0.1) 0px, transparent 50%);
+}
+
+/* Floating 3D Micro-Glow Animations */
+.pulse-3d {
+  animation: pulse-glow 4s infinite ease-in-out;
+}
+
+@keyframes pulse-glow {
+
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 20px rgba(0, 245, 255, 0.08);
+    border-color: rgba(0, 245, 255, 0.1);
+  }
+
+  50% {
+    transform: scale(1.01);
+    box-shadow: 0 0 35px rgba(0, 245, 255, 0.22);
+    border-color: rgba(0, 245, 255, 0.35);
+  }
+}
+
+/* 45-degree chamfer clipped corners standard */
+.clipped-corner {
+  clip-path: polygon(0 0, 95% 0, 100% 10%, 100% 100%, 5% 100%, 0 90%);
+}
+
+.clipped-corner-sm {
+  clip-path: polygon(0 0, 97% 0, 100% 6%, 100% 100%, 3% 100%, 0 94%);
+}
+
+/* Shard atmospheric vectors floating in void */
+.shard {
+  position: absolute;
+  background: linear-gradient(135deg, rgba(160, 165, 170, 0.28), transparent);
+  clip-path: polygon(50% 0%, 100% 100%, 0% 80%);
+  animation: float 25s infinite linear;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@keyframes float {
+  0% {
+    transform: translateY(0) rotate(0deg);
+    opacity: 0.5;
+  }
+
+  50% {
+    transform: translateY(-70px) rotate(180deg);
+    opacity: 0.85;
+  }
+
+  100% {
+    transform: translateY(0) rotate(360deg);
+    opacity: 0.5;
+  }
+}
+
+/* Scanning glowing cyan laser line */
+.scanning-line {
+  height: 1px;
+  background: #00f5ff;
+  box-shadow: 0 0 12px #00f5ff;
+  position: absolute;
+  width: 100%;
+  top: 0;
+  animation: scan 3s infinite ease-in-out;
+}
+
+@keyframes scan {
+  0% {
+    top: 0;
+  }
+
+  50% {
+    top: 100%;
+  }
+
+  100% {
+    top: 0;
+  }
+}
+
+/* Neon glow tags */
+.glow-cyan {
+  box-shadow: 0 0 15px rgba(0, 245, 255, 0.35);
+}
+
+.glow-green {
+  box-shadow: 0 0 15px rgba(0, 255, 65, 0.35);
+}
+
+.glow-rose {
+  box-shadow: 0 0 15px rgba(255, 0, 127, 0.35);
+}
+
+/* Custom Scrollbar Terminal theme styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0e0e0e;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #353534;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #00f5ff;
+}
+
+/* Interactive focus glow */
+.input-glow:focus {
+  border-color: #00f5ff;
+  box-shadow: 0 0 12px rgba(0, 245, 255, 0.25);
+  outline: none;
+}
+
+/* Global placeholder styling for high visibility and contrast */
+input::placeholder,
+textarea::placeholder {
+  color: #b9caca !important;
+  opacity: 0.85 !important;
+}

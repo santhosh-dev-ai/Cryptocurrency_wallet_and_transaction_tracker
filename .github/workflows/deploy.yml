@@ -1,0 +1,57 @@
+name: CryptoVault CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  audit-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Use Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+        cache-dependency-path: './backend/package.json'
+
+    # Backend verification
+    - name: Audit Backend Dependencies
+      run: |
+        cd backend
+        npm ci
+        npm audit --audit-level=high
+
+    # Frontend compilation validation
+    - name: Compile Frontend Bundle
+      run: |
+        cd frontend
+        npm ci
+        npm run build
+
+  docker-build-and-push:
+    needs: audit-and-test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    # Dummy steps as templates for container registry uploads
+    - name: Build Backend Image
+      run: |
+        docker build -f backend/Dockerfile.backend -t cryptovault-backend:latest ./backend
+
+    - name: Build Frontend Image
+      run: |
+        docker build -f frontend/Dockerfile.frontend -t cryptovault-frontend:latest ./frontend

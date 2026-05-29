@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # Local MongoDB Sandbox DB
+  mongodb:
+    image: mongo:6.0
+    container_name: cryptovault-db
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - cryptovault-net
+
+  # Express Rest & Socket Server
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend
+    container_name: cryptovault-backend
+    ports:
+      - '5000:5000'
+    environment:
+      - PORT=5000
+      - MONGO_URI=mongodb://mongodb:27017/cryptovault
+      - NODE_ENV=production
+      - JWT_SECRET=f98d73b22e1b4028ac2908fbb2eef82312d4a51e604f328f4163ad7d8b52f20e
+      - JWT_REFRESH_SECRET=7f5b3c2a9d8e7b6d5c4b3a2a1d0f9e8d7c6b5a4a3a2a1d0f9e8d7c6b5a4a3a2a
+      - CRYPTO_SECRET=a3f8b9e6c4d2a1b0e7f8a9b2c3d4e5f6e7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2
+    depends_on:
+      - mongodb
+    networks:
+      - cryptovault-net
+
+  # React Web Nginx Server
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+    container_name: cryptovault-frontend
+    ports:
+      - '80:80'
+    depends_on:
+      - backend
+    networks:
+      - cryptovault-net
+
+volumes:
+  mongo-data:
+
+networks:
+  cryptovault-net:
+    driver: bridge
