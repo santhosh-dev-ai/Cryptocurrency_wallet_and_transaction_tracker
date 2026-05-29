@@ -1,0 +1,65 @@
+# =========================================================
+# CryptoVault Root .gitignore
+# =========================================================
+
+# ── Dependencies ──
+node_modules/
+
+# ── Environment Variables & Secrets ──
+# CRITICAL: Never commit API keys, JWT secrets, DB URIs, or encryption keys
+.env
+.env.*
+!.env.example
+
+# ── Build Outputs ──
+dist/
+dist-ssr/
+build/
+
+# ── Logs ──
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ── OS Generated Files ──
+.DS_Store
+.DS_Store?
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ── Editor & IDE Files ──
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.swp
+*.swo
+*~
+
+# ── Docker Volumes & Data ──
+mongo-data/
+data/
+
+# ── Temporary & Cache Files ──
+*.local
+.cache/
+.temp/
+tmp/
+
+# ── Coverage & Testing ──
+coverage/
+.nyc_output/
+
+# ── Stitch Design Raw Templates (not needed in production) ──
+stitch_raw/
