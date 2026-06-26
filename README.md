@@ -38,14 +38,13 @@ graph TD
 
 ### Prerequisites
 - **Node.js:** v18.0.0 or higher (v26 verified)
-- **MongoDB:** Active local instance or MongoDB Atlas Connection string
-- **NPM:** v10 or higher (v11 verified)
+- **MongoDB:** MongoDB Atlas Connection string
 
 ### 1. Environment Configurations
 Create a configuration file `/backend/.env` under the server directory (already templated):
 ```env
 PORT=5000
-MONGO_URI=mongodb://localhost:27017/cryptovault
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-url>/cryptovault?retryWrites=true&w=majority
 JWT_SECRET=your_jwt_secret_key_hex
 JWT_REFRESH_SECRET=your_jwt_refresh_secret_key_hex
 CRYPTO_SECRET=64_character_hexadecimal_string
@@ -76,7 +75,7 @@ npm run dev
 ---
 
 ## Containerized Orchestration (Docker Compose)
-To run the entire ecosystem (MongoDB, Backend REST servers, Nginx React hosts) as a unified background stack:
+To run the entire ecosystem (Backend REST servers, Nginx React hosts) as a unified background stack pointing to your cloud MongoDB instance:
 
 **Build and execute the containers:**
 ```bash
@@ -84,9 +83,9 @@ docker-compose up --build -d
 ```
 - **Frontend Dashboard Access:** `http://localhost` (Port 80)
 - **Backend API Access:** `http://localhost:5000`
-- **MongoDB Database Sandbox:** `mongodb://localhost:27017`
 
 **To tear down active docker nodes:**
 ```bash
 docker-compose down
 ```
+

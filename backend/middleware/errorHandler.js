@@ -8,8 +8,19 @@ const errorHandler = (err, req, res, next) => {
   // Log error to console for developer audit
   console.error("Centralized Error Logged:", err);
 
+  // Mongoose connection offline/buffering error
+  if (err.message && (
+    err.message.includes('initial connection') || 
+    err.message.includes('buffering timed out') || 
+    err.message.includes('bufferCommands')
+  )) {
+    const message = 'Database services are currently offline. Please configure your MongoDB Atlas credentials in your .env file.';
+    return res.status(503).json({ success: false, message });
+  }
+
   // Mongoose Bad ObjectId Error
   if (err.name === 'CastError') {
+
     const message = `Resource not found. Invalid ID format: ${err.value}`;
     return res.status(400).json({ success: false, message });
   }

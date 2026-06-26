@@ -21,6 +21,7 @@ import ProfileSettings from './pages/ProfileSettings';
 import SettingsPage from './pages/SettingsPage';
 import HistoryPage from './pages/HistoryPage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import AIChatDrawer from './components/AIChatDrawer';
 
 /**
  * Route protection wrapper - Redirects to /login if no token present
@@ -126,6 +127,9 @@ function AppLayout() {
           </div>
         </div>
       )}
+
+      {/* A.E.G.I.S. Chatbot Drawer */}
+      <AIChatDrawer />
 
       {/* Atmospheric footer indicators */}
       <footer className="fixed bottom-0 left-64 w-[calc(100%-256px)] p-sm bg-surface-container-lowest/10 text-center opacity-30 pointer-events-none text-[8px] font-label-mono tracking-widest uppercase z-0">

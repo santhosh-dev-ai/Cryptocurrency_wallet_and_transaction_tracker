@@ -1,17 +1,6 @@
 version: '3.8'
 
 services:
-  # Local MongoDB Sandbox DB
-  mongodb:
-    image: mongo:6.0
-    container_name: cryptovault-db
-    ports:
-      - '27017:27017'
-    volumes:
-      - mongo-data:/data/db
-    networks:
-      - cryptovault-net
-
   # Express Rest & Socket Server
   backend:
     build:
@@ -23,10 +12,7 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      - MONGODB_URI=mongodb://mongodb:27017/cryptovault
       - NODE_ENV=production
-    depends_on:
-      - mongodb
     networks:
       - cryptovault-net
 
@@ -43,9 +29,7 @@ services:
     networks:
       - cryptovault-net
 
-volumes:
-  mongo-data:
-
 networks:
   cryptovault-net:
     driver: bridge
+

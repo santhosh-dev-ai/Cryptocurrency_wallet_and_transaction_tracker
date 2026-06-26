@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import { fetchLivePrices } from '../store/marketSlice';
 
 export default function MarketOverview() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { prices, loading } = useSelector((state) => state.market);
 
   useEffect(() => {
@@ -45,7 +47,11 @@ export default function MarketOverview() {
                 {prices.map((coin) => {
                   const isUp = coin.price_change_percentage_24h >= 0;
                   return (
-                    <tr key={coin.id} className="hover:bg-primary-container/5 transition-all">
+                    <tr 
+                      key={coin.id} 
+                      onClick={() => navigate(`/analytics?coin=${coin.id}`)}
+                      className="hover:bg-primary-container/5 transition-all cursor-pointer"
+                    >
                       <td className="p-md text-center text-outline">#{coin.market_cap_rank || coin.market_cap_rank_custom || 1}</td>
                       <td className="p-md font-bold flex items-center gap-sm uppercase">
                         <span>{coin.name}</span>

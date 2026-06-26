@@ -1,4 +1,5 @@
 const { ethers } = require('ethers');
+const crypto = require('crypto');
 const cryptoService = require('./cryptoService');
 
 let provider = null;
@@ -14,9 +15,13 @@ const initProvider = () => {
     'https://ethereum-sepolia-rpc.publicnode.com'
   ].filter(Boolean);
 
+  const network = ethers.Network.from(11155111); // Sepolia chain ID
+
   for (const url of rpcUrls) {
     try {
-      provider = new ethers.JsonRpcProvider(url);
+      // Use staticNetwork: true to prevent automatic startup chain ID network detection queries,
+      // which eliminates console warning/retry logs if endpoints are rate-limited or offline.
+      provider = new ethers.JsonRpcProvider(url, network, { staticNetwork: true });
       console.log(`Blockchain initialized using RPC: ${url}`);
       return provider;
     } catch (e) {
