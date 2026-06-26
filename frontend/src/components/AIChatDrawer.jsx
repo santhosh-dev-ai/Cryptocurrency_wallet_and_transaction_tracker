@@ -13,7 +13,7 @@ export default function AIChatDrawer() {
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  
+
   // Access app state from Redux
   const { wallets, transactions } = useSelector((state) => state.wallet);
   const { prices } = useSelector((state) => state.market);
@@ -68,7 +68,7 @@ export default function AIChatDrawer() {
       if (!wallets || wallets.length === 0) {
         return 'No active vault wallets detected.\n\nPlease navigate to the **Wallet** page to provision a new vault address.';
       }
-      
+
       const ethPrice = prices.find(p => p.symbol === 'eth')?.current_price || 3800;
       const totalEth = wallets.reduce((acc, w) => acc + (w.balance || 0), 0);
       const totalUsd = totalEth * ethPrice;
@@ -87,7 +87,7 @@ export default function AIChatDrawer() {
 
       const recentTx = transactions.slice(0, 3);
       let txReport = `Scanning latest on-chain transaction records (Total parsed: ${transactions.length})...`;
-      
+
       recentTx.forEach((tx, idx) => {
         const isIncoming = wallets.some(w => w.address.toLowerCase() === tx.receiver.toLowerCase());
         const direction = isIncoming ? 'Deposit (IN)' : 'Withdrawal (OUT)';
@@ -103,9 +103,9 @@ export default function AIChatDrawer() {
 
     // 6. PRICE CHECKS
     if (q.includes('price') || q.includes('how much is') || q.includes('cost of') || q.includes('valuation') || q.includes('rate')) {
-      const matchCoin = prices.find(coin => 
-        q.includes(coin.id.toLowerCase()) || 
-        q.includes(coin.name.toLowerCase()) || 
+      const matchCoin = prices.find(coin =>
+        q.includes(coin.id.toLowerCase()) ||
+        q.includes(coin.name.toLowerCase()) ||
         q.includes(coin.symbol.toLowerCase())
       );
 
@@ -205,6 +205,23 @@ What parameters shall I index?`;
 
   return (
     <>
+      {/* SVG Chroma Key Filter to isolate the robot character by removing the black background */}
+      <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }}>
+        <defs>
+          <filter id="remove-black-bg" colorInterpolationFilters="sRGB">
+            <feColorMatrix
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                3.5 3.5 3.5 0 -0.4
+              "
+            />
+          </filter>
+        </defs>
+      </svg>
+
       {/* Smooth Holographic floating/bobbing animation styling */}
       <style>{`
         @keyframes aegisFloat {
@@ -215,51 +232,51 @@ What parameters shall I index?`;
         .aegis-float {
           animation: aegisFloat 4s ease-in-out infinite;
         }
+        .aegis-video {
+          filter: url(#remove-black-bg) contrast(1.05) brightness(1.05);
+        }
       `}</style>
 
       {/* 1. FLOATING AVATAR CHARACTER TRIGGER */}
-      <div 
-        onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-6 right-6 z-[99] flex flex-col items-center group cursor-pointer aegis-float mix-blend-screen"
-        style={{ mixBlendMode: 'screen' }}
-        title="Open A.E.G.I.S. AI Co-Pilot"
-      >
-        <div className="relative h-32 w-32 hover:scale-110 active:scale-95 transition-all duration-300 flex items-center justify-center mix-blend-screen" style={{ mixBlendMode: 'screen' }}>
-          <video 
-            src="/aegis_robot_animated.mp4" 
-            autoPlay 
-            loop 
-            muted 
-            playsInline
-            style={{ mixBlendMode: 'screen', filter: 'contrast(1.01)' }}
-            className="h-full w-full object-cover"
-          />
+      {!isOpen && (
+        <div
+          onClick={() => setIsOpen(true)}
+          className="fixed bottom-6 right-6 z-[99] flex flex-col items-center group cursor-pointer aegis-float"
+          title="Open A.E.G.I.S. AI Co-Pilot"
+        >
+          <div className="relative h-32 w-32 flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95">
+            <video
+              src="/aegis_robot_animated.mp4"
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="h-full w-full object-cover aegis-video"
+            />
+          </div>
+          <span className="mt-1 font-label-mono text-[8px] tracking-widest text-primary-container group-hover:text-primary uppercase scale-90 transition-all font-bold">
+            A.E.G.I.S.
+          </span>
         </div>
-        {/* Glow accent bubble backdrop */}
-        <div className="absolute inset-0 bg-primary/10 rounded-full blur-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10"></div>
-        <span className="mt-1 font-label-mono text-[8px] tracking-widest text-primary-container group-hover:text-primary uppercase scale-90 transition-all font-bold">
-          {isOpen ? 'Close' : 'A.E.G.I.S.'}
-        </span>
-      </div>
+      )}
 
       {/* 2. GLASSMORPHIC SLIDE-OUT CHAT DRAWER */}
-      <div className={`fixed top-0 right-0 h-full w-full max-w-sm md:w-[360px] bg-surface-dim/95 border-l border-outline-variant/20 shadow-[-10px_0_40px_rgba(0,0,0,0.5)] z-[98] flex flex-col transition-all duration-500 ease-in-out font-label-mono text-xs ${
-        isOpen ? 'translate-x-0' : 'translate-x-full'
-      }`}>
+      <div className={`fixed top-0 right-0 h-full w-full max-w-sm md:w-[360px] bg-surface-dim/95 border-l border-outline-variant/20 shadow-[-10px_0_40px_rgba(0,0,0,0.5)] z-[98] flex flex-col transition-all duration-500 ease-in-out font-label-mono text-xs ${isOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}>
         {/* Background grid scanning laser effect overlay */}
         <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[size:100%_4px,3px_100%] pointer-events-none opacity-20"></div>
 
         {/* Drawer Header */}
         <header className="p-lg bg-surface-container-low border-b border-outline-variant/15 flex items-center justify-between z-10 pt-24">
           <div className="flex items-center gap-sm">
-            <div className="h-16 w-16 flex items-center justify-center relative mix-blend-screen" style={{ mixBlendMode: 'screen' }}>
-              <video 
-                src="/aegis_robot_animated.mp4" 
-                autoPlay 
-                loop 
-                muted 
+            <div className="h-16 w-16 flex items-center justify-center relative">
+              <video
+                src="/aegis_robot_animated.mp4"
+                autoPlay
+                loop
+                muted
                 playsInline
-                style={{ mixBlendMode: 'screen', filter: 'contrast(1.01)' }}
+                style={{ filter: 'url(#remove-black-bg) contrast(1.1) brightness(1.1)' }}
                 className="h-full w-full object-cover"
               />
             </div>
@@ -268,7 +285,7 @@ What parameters shall I index?`;
               <span className="text-[8px] text-secondary-fixed-dim uppercase tracking-wider mt-0.5 inline-block font-bold">CO-PILOT INTERFACE: ONLINE</span>
             </div>
           </div>
-          <button 
+          <button
             onClick={() => setIsOpen(false)}
             className="material-symbols-outlined text-on-surface-variant hover:text-primary active:scale-90 transition-all"
           >
@@ -279,25 +296,23 @@ What parameters shall I index?`;
         {/* Message Feeds Area */}
         <div className="flex-1 overflow-y-auto p-md space-y-md scrollbar-custom relative z-10 select-text">
           {messages.map((msg) => (
-            <div 
-              key={msg.id} 
-              className={`flex flex-col max-w-[85%] ${
-                msg.sender === 'user' ? 'ml-auto items-end' : 'mr-auto items-start'
-              }`}
+            <div
+              key={msg.id}
+              className={`flex flex-col max-w-[85%] ${msg.sender === 'user' ? 'ml-auto items-end' : 'mr-auto items-start'
+                }`}
             >
               <span className="text-[8px] text-outline uppercase tracking-wider mb-xs">
                 {msg.sender === 'user' ? 'Operator' : 'A.E.G.I.S.'} • {new Date(msg.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
-              <div className={`p-md rounded-lg whitespace-pre-wrap leading-relaxed shadow-md border ${
-                msg.sender === 'user'
-                  ? 'bg-primary-container/10 border-primary/20 text-on-primary-container'
-                  : 'bg-surface-container-high/40 border-outline-variant/10 text-on-surface'
-              }`}>
+              <div className={`p-md rounded-lg whitespace-pre-wrap leading-relaxed shadow-md border ${msg.sender === 'user'
+                ? 'bg-primary-container/10 border-primary/20 text-on-primary-container'
+                : 'bg-surface-container-high/40 border-outline-variant/10 text-on-surface'
+                }`}>
                 {msg.text}
               </div>
             </div>
           ))}
-          
+
           {/* Simulated Typing Indicator */}
           {isTyping && (
             <div className="flex flex-col max-w-[85%] mr-auto items-start">
@@ -313,7 +328,7 @@ What parameters shall I index?`;
         </div>
 
         {/* Input Message Form */}
-        <form 
+        <form
           onSubmit={handleSend}
           className="p-md border-t border-outline-variant/15 bg-surface-container-low/80 flex gap-sm items-center z-10"
         >
@@ -324,7 +339,7 @@ What parameters shall I index?`;
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
           />
-          <button 
+          <button
             type="submit"
             className="h-8 w-8 bg-primary-container text-surface-dim font-bold rounded flex items-center justify-center hover:shadow-[0_0_10px_rgba(0,245,255,0.3)] active:scale-95 transition-all"
           >

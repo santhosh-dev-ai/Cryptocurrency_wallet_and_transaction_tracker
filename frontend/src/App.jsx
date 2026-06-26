@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 
 // Layout & Core Component imports
@@ -59,6 +59,7 @@ function AdminRoute({ children }) {
  */
 function AppLayout() {
   const { activeWallet } = useSelector((state) => state.wallet);
+  const navigate = useNavigate();
 
   const [isSendOpen, setIsSendOpen] = useState(false);
   const [isReceiveOpen, setIsReceiveOpen] = useState(false);
@@ -68,7 +69,7 @@ function AppLayout() {
     <div className="min-h-screen bg-surface-dim/35 text-on-surface select-none relative z-10">
 
       <TopAppBar onSearch={(val) => setAddressSearch(val)} />
-      <SideNavBar onOpenConnectModal={() => setIsSendOpen(true)} />
+      <SideNavBar onOpenConnectModal={() => navigate('/wallet', { state: { openConnect: true } })} />
 
       {/* Main viewport canvas */}
       <main className="pl-64 pt-24 min-h-[90vh] pb-xxl">

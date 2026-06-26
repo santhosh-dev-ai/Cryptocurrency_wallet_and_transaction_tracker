@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useLocation } from 'react-router-dom';
 import { 
   fetchWallets, 
   createNewWallet, 
@@ -12,6 +13,7 @@ import API from '../services/api';
 
 export default function WalletPage() {
   const dispatch = useDispatch();
+  const location = useLocation();
   const { wallets, activeWallet, actionLoading, actionSuccess, seedPhrase, error } = useSelector((state) => state.wallet);
   const { user } = useSelector((state) => state.auth);
 
@@ -34,6 +36,22 @@ export default function WalletPage() {
     dispatch(fetchWallets());
   }, [dispatch]);
 
+  // Reset input fields when switching tabs
+  useEffect(() => {
+    setLabel('');
+    setKeyOrMnemonic('');
+    setAddress('');
+  }, [connectType]);
+
+  // Open modal if directed from sidebar CONNECT WALLET button
+  useEffect(() => {
+    if (location.state?.openConnect) {
+      setConnectType('create');
+      setShowConnectModal(true);
+      window.history.replaceState({}, document.title);
+    }
+  }, [location]);
+
   const handleCopyAddress = (addr) => {
     navigator.clipboard.writeText(addr);
     alert("Wallet address successfully copied to clipboard.");
@@ -50,21 +68,21 @@ export default function WalletPage() {
   const handleCreateWallet = async () => {
     try {
       await dispatch(createNewWallet({ label, network: 'sepolia' })).unwrap();
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleImportWallet = async () => {
     try {
       await dispatch(importWalletMnemonic({ label, network: 'sepolia', keyOrMnemonic })).unwrap();
       handleCloseConnectModal();
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleConnectWallet = async () => {
     try {
       await dispatch(connectWalletAddress({ label, network: 'sepolia', address })).unwrap();
       handleCloseConnectModal();
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleExportKey = async () => {
@@ -96,12 +114,12 @@ export default function WalletPage() {
 
   return (
     <div className="max-w-[1440px] mx-auto p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs">
-      
+
       {/* WALLETS INDEX LIST PANEL */}
       <div className="col-span-12 md:col-span-4 space-y-md">
         <div className="flex justify-between items-center pb-xs border-b border-outline-variant/15">
           <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider">Vault Nodes</h3>
-          <button 
+          <button
             onClick={() => {
               setConnectType('create');
               setShowConnectModal(true);
@@ -119,11 +137,10 @@ export default function WalletPage() {
               <div
                 key={w.id}
                 onClick={() => dispatch(setActiveWallet(w))}
-                className={`p-md rounded-xl border transition-all cursor-pointer flex justify-between items-center ${
-                  isSelected
+                className={`p-md rounded-xl border transition-all cursor-pointer flex justify-between items-center ${isSelected
                     ? 'border-primary-container bg-primary-container/10 text-primary-fixed shadow-[0_0_12px_rgba(0,245,255,0.1)]'
                     : 'border-outline-variant/20 bg-surface-container-low/40 text-on-surface hover:border-outline-variant/40'
-                }`}
+                  }`}
               >
                 <div>
                   <h4 className="font-bold uppercase tracking-wider">{w.label}</h4>
@@ -157,7 +174,7 @@ export default function WalletPage() {
                 <span className="text-outline uppercase text-[10px]">Wallet Public Address</span>
                 <div className="bg-surface-container-lowest/50 p-md rounded-lg flex justify-between items-center border border-outline-variant/20 select-text">
                   <span className="font-bold text-xs truncate max-w-[80%]">{activeWallet.address}</span>
-                  <button 
+                  <button
                     onClick={() => handleCopyAddress(activeWallet.address)}
                     className="material-symbols-outlined text-primary-fixed-dim hover:text-primary text-xl cursor-pointer"
                   >
@@ -211,7 +228,7 @@ export default function WalletPage() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-md">
           <div className="absolute inset-0 bg-surface-dim/80 backdrop-blur-sm" onClick={handleCloseConnectModal}></div>
           <div className="glass-panel w-full max-w-md rounded-xl p-xl relative z-10 shadow-[0_0_50px_rgba(0,245,255,0.15)] flex flex-col gap-lg">
-            
+
             <div className="flex justify-between items-center border-b border-outline-variant/15 pb-xs">
               <h3 className="font-headline-lg text-base text-primary uppercase">Provision Node</h3>
               <button onClick={handleCloseConnectModal} className="material-symbols-outlined text-on-surface-variant hover:text-primary">close</button>
@@ -226,11 +243,10 @@ export default function WalletPage() {
                     dispatch(clearWalletActions());
                     setConnectType(type);
                   }}
-                  className={`py-sm rounded border uppercase font-bold text-[10px] text-center transition-all ${
-                    connectType === type
+                  className={`py-sm rounded border uppercase font-bold text-[10px] text-center transition-all ${connectType === type
                       ? 'border-primary-container bg-primary-container/10 text-primary-fixed'
                       : 'border-outline-variant/25 hover:border-outline-variant/50 text-on-surface-variant'
-                  }`}
+                    }`}
                 >
                   {type}
                 </button>
@@ -353,7 +369,7 @@ export default function WalletPage() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-md">
           <div className="absolute inset-0 bg-surface-dim/80 backdrop-blur-sm" onClick={() => setShowExportModal(false)}></div>
           <div className="glass-panel w-full max-w-md rounded-xl p-xl relative z-10 shadow-[0_0_50px_rgba(0,245,255,0.15)] flex flex-col gap-lg">
-            
+
             <div className="flex justify-between items-center border-b border-outline-variant/15 pb-xs">
               <h3 className="font-headline-lg text-base text-error uppercase">Export Authorization</h3>
               <button onClick={() => setShowExportModal(false)} className="material-symbols-outlined text-on-surface-variant hover:text-primary">close</button>
