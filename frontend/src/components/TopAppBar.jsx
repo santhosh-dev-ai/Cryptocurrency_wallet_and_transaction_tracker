@@ -2,12 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
 import { logoutUser } from '../store/authSlice';
+import { io } from 'socket.io-client';
 
 export default function TopAppBar({ onSearch }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { user } = useSelector((state) => state.auth);
-  const [notifications, setNotifications] = useState([]);
+  
+  const [notifications, setNotifications] = useState(() => {
+    const saved = localStorage.getItem('neon_notifications');
+    return saved ? JSON.parse(saved) : [
+      { id: 1, message: 'System initiated: Neon Secure Node online.', type: 'success', isRead: true, createdAt: new Date() }
+    ];
+  });
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchVal, setSearchVal] = useState('');
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -19,12 +26,43 @@ export default function TopAppBar({ onSearch }) {
     return (parts[0][0] + (parts[parts.length - 1][0] || '')).toUpperCase();
   };
 
+  // Sync to local storage
+  useEffect(() => {
+    localStorage.setItem('neon_notifications', JSON.stringify(notifications));
+  }, [notifications]);
+
+  // Listen to local event dispatches
   useEffect(() => {
     const handleNotification = (e) => {
-      setNotifications((prev) => [e.detail, ...prev]);
+      const newNotif = {
+        id: Date.now() + Math.random(),
+        message: e.detail.message,
+        type: e.detail.type || 'info',
+        isRead: false,
+        createdAt: new Date()
+      };
+      setNotifications((prev) => [newNotif, ...prev].slice(0, 40));
     };
     window.addEventListener('app_notification', handleNotification);
     return () => window.removeEventListener('app_notification', handleNotification);
+  }, []);
+
+  // Socket listener for whale alerts
+  useEffect(() => {
+    const socket = io('http://localhost:5000');
+    socket.on('whale_alert', (alert) => {
+      const newNotif = {
+        id: alert.id || (Date.now() + Math.random()),
+        message: `🐳 WHALE ALERT: ${alert.amount.toLocaleString()} ${alert.coin} (${alert.type}) moved.`,
+        type: 'danger',
+        isRead: false,
+        createdAt: new Date()
+      };
+      setNotifications((prev) => [newNotif, ...prev].slice(0, 40));
+    });
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -42,6 +80,16 @@ export default function TopAppBar({ onSearch }) {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     if (onSearch) onSearch(searchVal);
+  };
+
+  const markAsRead = (id) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+    );
+  };
+
+  const clearAll = () => {
+    setNotifications([]);
   };
 
   return (
@@ -75,7 +123,7 @@ export default function TopAppBar({ onSearch }) {
         <div className="relative">
           <button 
             onClick={() => setShowNotifications(!showNotifications)} 
-            className="material-symbols-outlined text-primary-fixed-dim hover:drop-shadow-[0_0_8px_rgba(0,245,255,0.5)] transition-all cursor-pointer text-2xl relative flex items-center justify-center"
+            className="material-symbols-outlined text-primary-fixed-dim hover:drop-shadow-[0_0_8px_rgba(0,245,255,0.5)] transition-all cursor-pointer text-2xl relative flex items-center justify-center focus:outline-none"
           >
             notifications
             {notifications.filter(n => !n.isRead).length > 0 && (
@@ -91,19 +139,28 @@ export default function TopAppBar({ onSearch }) {
               <div className="flex justify-between items-center border-b border-outline-variant/20 pb-xs mb-xs">
                 <span className="font-label-mono text-code-sm text-primary-container uppercase">ALERT_FEED</span>
                 {notifications.length > 0 && (
-                  <button onClick={() => setNotifications([])} className="text-[10px] font-label-mono text-outline hover:text-error uppercase">Wipe</button>
+                  <button onClick={clearAll} className="text-[10px] font-label-mono text-outline hover:text-error uppercase focus:outline-none">Clear All</button>
                 )}
               </div>
               {notifications.length === 0 ? (
                 <p className="text-center font-label-mono text-code-sm text-on-surface-variant/40 py-md">Node system idle. No alerts.</p>
               ) : (
-                notifications.map((n, idx) => (
-                  <div key={idx} className={`p-sm rounded border text-xs font-label-mono flex flex-col gap-xs ${
-                    n.type === 'success' ? 'bg-secondary-container/5 border-secondary-fixed-dim/20 text-secondary-fixed-dim' :
-                    n.type === 'danger' ? 'bg-error-container/5 border-error/20 text-error' :
-                    'bg-surface-container border-outline-variant/10 text-on-surface'
-                  }`}>
-                    <p className="leading-tight">{n.message}</p>
+                notifications.map((n) => (
+                  <div 
+                    key={n.id} 
+                    onClick={() => markAsRead(n.id)}
+                    className={`p-sm rounded border text-xs font-label-mono flex flex-col gap-xs cursor-pointer transition-colors relative ${
+                      !n.isRead ? 'border-primary-container/40 bg-primary-container/5' : 'border-outline-variant/10 bg-surface-container'
+                    } ${
+                      n.type === 'success' ? 'text-secondary-fixed-dim' :
+                      n.type === 'danger' ? 'text-error' :
+                      'text-on-surface'
+                    }`}
+                  >
+                    {!n.isRead && (
+                      <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-primary-container rounded-full animate-pulse"></span>
+                    )}
+                    <p className="leading-tight pr-3">{n.message}</p>
                     <span className="text-[9px] text-outline text-right mt-1">
                       {new Date(n.createdAt || Date.now()).toLocaleTimeString()}
                     </span>

@@ -5,6 +5,7 @@ import { fetchWallets, fetchTransactionHistory } from '../store/walletSlice';
 import { fetchLivePrices } from '../store/marketSlice';
 import { useSocket } from '../hooks/useSocket';
 import LiveAssetsList from '../components/LiveAssetsList';
+import API from '../services/api';
 
 export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
   const dispatch = useDispatch();
@@ -15,27 +16,71 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
   const { prices, loading: pricesLoading } = useSelector((state) => state.market);
 
   const [activeChartTab, setActiveChartTab] = useState('1D');
-  const [liveWorth, setLiveWorth] = useState(1248602.45);
+  const [liveWorth, setLiveWorth] = useState(0);
   const [performanceData, setPerformanceData] = useState([]);
+  const [aiData, setAiData] = useState(null);
+
 
   useEffect(() => {
     dispatch(fetchWallets());
     dispatch(fetchTransactionHistory({ limit: 4 }));
     dispatch(fetchLivePrices());
+
+    const fetchAiAdvisor = async () => {
+      try {
+        const res = await API.post('/ai/portfolio-advisor');
+        if (res.data.success) {
+          setAiData(res.data.data);
+        }
+      } catch (err) {
+        console.error("AI Portfolio advisor failed to load in dashboard", err);
+      }
+    };
+    fetchAiAdvisor();
   }, [dispatch]);
+
+  // Compute aggregated portfolio balance from synced wallets based on network assets
+  const getNetworkSymbol = (network) => {
+    switch (network?.toLowerCase()) {
+      case 'ethereum':
+      case 'sepolia':
+        return 'eth';
+      case 'polygon':
+        return 'matic';
+      case 'solana':
+        return 'sol';
+      default:
+        return 'eth';
+    }
+  };
+
+  const getNetworkDefaultPrice = (symbol) => {
+    switch (symbol) {
+      case 'eth': return 3800;
+      case 'matic': return 0.72;
+      case 'sol': return 148.9;
+      default: return 0;
+    }
+  };
+
+  const computedWorth = wallets.reduce((acc, w) => {
+    const symbol = getNetworkSymbol(w.network);
+    const coinPrice = prices.find(p => p.symbol === symbol)?.current_price || getNetworkDefaultPrice(symbol);
+    return acc + ((w.balance || 0) * coinPrice);
+  }, 0);
 
   // Rolling real-time P&L graph scheduler (runs dynamically based on selected tab)
   useEffect(() => {
     // Generate 15 initial data points seeded based on selected tab
     const getInitialData = (tab) => {
-      const seed = tab === '1D' ? 1245000 : tab === '1W' ? 1210000 : 1120000;
+      const seed = computedWorth > 0 ? computedWorth : (tab === '1D' ? 1245000 : tab === '1W' ? 1210000 : 1120000);
       const data = [];
       const now = new Date();
       
       // Step time representation (historical offsets)
       // 1D: 2 minutes steps, 1W: 12 hours steps, 1M: 2 days steps
       const stepMs = tab === '1D' ? 2 * 60 * 1000 : tab === '1W' ? 12 * 60 * 60 * 1000 : 2 * 24 * 60 * 60 * 1000;
-      const drift = tab === '1D' ? 1200 : tab === '1W' ? 2800 : 6500;
+      const drift = seed * (tab === '1D' ? 0.001 : tab === '1W' ? 0.003 : 0.006) || (tab === '1D' ? 1200 : tab === '1W' ? 2800 : 6500);
       
       let currentVal = seed;
       for (let i = 14; i >= 0; i--) {
@@ -51,7 +96,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
         
         // Add pseudo random walk backwards
         const delta = (Math.random() - 0.48) * drift;
-        currentVal = Math.round(currentVal + delta);
+        currentVal = Math.max(0, Math.round(currentVal + delta));
         
         data.push({ value: currentVal, time: timeStr });
       }
@@ -65,7 +110,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
     }
 
     const intervalMs = activeChartTab === '1D' ? 2000 : activeChartTab === '1W' ? 4000 : 6000;
-    const driftMax = activeChartTab === '1D' ? 1500 : activeChartTab === '1W' ? 3500 : 8000;
+    const driftMax = (computedWorth > 0 ? computedWorth : 1248602) * (activeChartTab === '1D' ? 0.0012 : activeChartTab === '1W' ? 0.0028 : 0.0064);
 
     const interval = setInterval(() => {
       setPerformanceData((prevData) => {
@@ -75,7 +120,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
         
         // Volatility drift factor
         const delta = (Math.random() - 0.47) * driftMax; // positive biased random walk
-        const newVal = Math.round(lastVal + delta);
+        const newVal = Math.max(0, Math.round(lastVal + delta));
         
         const now = new Date();
         let timeStr = "";
@@ -100,7 +145,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
     }, intervalMs);
     
     return () => clearInterval(interval);
-  }, [activeChartTab]);
+  }, [activeChartTab, computedWorth]);
 
   // Map graph entries to relative time labels (e.g., T-28s for 1D, T-168h for 1W, T-28d for 1M)
   const chartData = performanceData.map((d, index) => {
@@ -120,9 +165,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
     };
   });
 
-  // Compute aggregated portfolio balance from synced wallets
-  const computedWorth = wallets.reduce((acc, w) => acc + (w.balance * (prices.find(p => p.symbol === 'eth')?.current_price || 3800)), 0);
-  const totalDisplayWorth = computedWorth > 0 ? computedWorth : liveWorth;
+  const totalDisplayWorth = wallets.length > 0 ? computedWorth : 0;
 
   return (
     <div className="max-w-[1440px] mx-auto p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out]">
@@ -131,10 +174,10 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
       <div className="col-span-12 lg:col-span-8 space-y-lg">
         
         {/* Net Worth Glass Panel Card */}
-        <section className="glass-panel pulse-3d rounded-xl p-xxl relative overflow-hidden flex flex-col items-center justify-center text-center">
+        <section className="glass-panel pulse-3d rounded-xl py-lg px-xl relative overflow-hidden flex flex-col items-center justify-center text-center">
           <div className="absolute inset-0 bg-gradient-to-br from-primary-container/5 to-transparent pointer-events-none"></div>
           
-          <div className="font-label-mono text-label-mono text-primary-container uppercase tracking-widest text-[10px] mb-md">
+          <div className="font-label-mono text-label-mono text-primary-container uppercase tracking-widest text-[10px] mb-xs">
             TOTAL NET WORTH PROTOCOL
           </div>
           
@@ -142,13 +185,41 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
             ${totalDisplayWorth.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           
-          <div className="flex items-center gap-xs mt-md font-label-mono text-[11px] text-secondary-fixed-dim bg-secondary-fixed-dim/10 px-md py-xs rounded-full border border-secondary-fixed-dim/20">
+          <div className="flex items-center gap-xs mt-xs font-label-mono text-[11px] text-secondary-fixed-dim bg-secondary-fixed-dim/10 px-md py-xs rounded-full border border-secondary-fixed-dim/20">
             <span className="material-symbols-outlined text-sm">trending_up</span>
             <span>+12.4% TODAY (24H)</span>
           </div>
 
+          {/* Dynamic Asset Breakdown Section */}
+          <div className="mt-md w-full max-w-xs text-left border-t border-outline-variant/15 pt-md space-y-sm">
+            <span className="font-label-mono text-[10px] text-primary-container uppercase tracking-widest block font-bold">Assets</span>
+            <div className="font-label-mono text-xs text-on-surface-variant space-y-xs">
+              <div className="flex justify-between">
+                <span>• ETH :</span>
+                <span className="text-on-surface font-bold">
+                  {wallets.filter(w => w.network.toLowerCase().includes('eth') || w.network.toLowerCase().includes('sepolia')).reduce((acc, w) => acc + (w.balance || 0), 0).toFixed(4)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>• SOL :</span>
+                <span className="text-on-surface font-bold">
+                  {wallets.filter(w => w.network.toLowerCase().includes('sol')).reduce((acc, w) => acc + (w.balance || 0), 0).toFixed(4)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>• MATIC :</span>
+                <span className="text-on-surface font-bold">
+                  {wallets.filter(w => w.network.toLowerCase().includes('poly') || w.network.toLowerCase().includes('matic')).reduce((acc, w) => acc + (w.balance || 0), 0).toFixed(4)}
+                </span>
+              </div>
+            </div>
+            <div className="text-[10px] font-label-mono text-outline text-center mt-xs">
+              {wallets.length} Wallet{wallets.length !== 1 ? 's' : ''} Connected
+            </div>
+          </div>
+
           {/* Quick interactive action overlays */}
-          <div className="flex gap-md mt-xl z-10">
+          <div className="flex gap-md mt-md z-10">
             <button 
               onClick={onOpenSendModal}
               className="bg-primary-container text-surface-dim font-label-mono text-[11px] font-bold py-md px-lg rounded hover:shadow-[0_0_15px_rgba(0,245,255,0.4)] active:scale-95 transition-all flex items-center gap-xs uppercase"
@@ -308,6 +379,43 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
       {/* RIGHT CANVAS COLUMN: Live Assets, Network, Stakings */}
       <div className="col-span-12 lg:col-span-4 space-y-lg">
         
+        {/* Compact AI Portfolio Advisor Card */}
+        {aiData && (
+          <section className="glass-panel rounded-xl p-lg space-y-md border border-primary-container/20 shadow-[0_0_15px_rgba(0,245,255,0.1)]">
+            <div className="flex items-center justify-between border-b border-outline-variant/15 pb-xs">
+              <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider flex items-center gap-xs">
+                <span className="material-symbols-outlined text-base">psychology</span>
+                AI Portfolio Health
+              </h3>
+              <span className="font-label-mono text-[9px] text-secondary-fixed bg-secondary-fixed/5 px-sm py-[2px] rounded border border-secondary-fixed/30 uppercase tracking-widest font-bold">AEGIS</span>
+            </div>
+            
+            <div className="grid grid-cols-3 gap-xs text-center font-label-mono text-xs">
+              <div className="bg-surface-container-low/40 p-xs rounded border border-outline-variant/10">
+                <span className="text-[8px] text-on-surface-variant uppercase">Health</span>
+                <p className="font-bold text-secondary-fixed mt-xs">{aiData.healthScore}/100</p>
+              </div>
+              <div className="bg-surface-container-low/40 p-xs rounded border border-outline-variant/10">
+                <span className="text-[8px] text-on-surface-variant uppercase">Risk</span>
+                <p className="font-bold text-error mt-xs">{aiData.riskScore}/100</p>
+              </div>
+              <div className="bg-surface-container-low/40 p-xs rounded border border-outline-variant/10">
+                <span className="text-[8px] text-on-surface-variant uppercase">Diversify</span>
+                <p className="font-bold text-primary-container mt-xs">{aiData.diversificationScore}/100</p>
+              </div>
+            </div>
+
+            {aiData.suggestions && aiData.suggestions.length > 0 && (
+              <div className="space-y-xs pt-xs border-t border-outline-variant/10">
+                <span className="font-label-mono text-[9px] text-on-surface-variant uppercase">AI Recommendation</span>
+                <p className="font-label-mono text-[10px] text-on-surface leading-relaxed italic bg-surface-container-lowest/80 p-xs rounded border border-outline-variant/15">
+                  "{aiData.suggestions[0]}"
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Live Assets widget */}
         <section className="glass-panel rounded-xl p-lg sticky top-24">
           <div className="flex items-center justify-between mb-lg">

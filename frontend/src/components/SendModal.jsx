@@ -92,6 +92,14 @@ export default function SendModal({ isOpen, onClose }) {
         twoFactorCode: user?.twoFactorEnabled ? twoFactorCode : undefined
       })).unwrap();
 
+      // Dispatch Transaction Confirmation Notification
+      window.dispatchEvent(new CustomEvent('app_notification', {
+        detail: {
+          message: `✔️ TRANSACTION CONFIRMED: Sent ${amount} ETH to recipient node ${recipientAddress.substring(0, 10)}...`,
+          type: 'success'
+        }
+      }));
+
       // Trigger wallets list reload to sync balances
       dispatch(fetchWallets());
 
@@ -101,7 +109,16 @@ export default function SendModal({ isOpen, onClose }) {
       }, 2500);
     } catch (err) {
       setShowBroadcasting(false);
-      setValidationError(err.message || err || 'Transaction execution failed.');
+      const errMsg = err.message || err || 'Transaction execution failed.';
+      setValidationError(errMsg);
+      
+      // Dispatch Transaction Failed Notification
+      window.dispatchEvent(new CustomEvent('app_notification', {
+        detail: {
+          message: `❌ TRANSACTION FAILED: Transfer of ${amount} ETH to ${recipientAddress.substring(0, 10)}... failed. Reason: ${errMsg}`,
+          type: 'danger'
+        }
+      }));
     }
   };
 

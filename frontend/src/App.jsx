@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
+import { autoLogin } from './store/authSlice';
+
 
 // Layout & Core Component imports
 import TopAppBar from './components/TopAppBar';
@@ -22,6 +24,14 @@ import SettingsPage from './pages/SettingsPage';
 import HistoryPage from './pages/HistoryPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import AIChatDrawer from './components/AIChatDrawer';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
+import AIMarketIntelligence from './pages/AIMarketIntelligence';
+import WalletRiskScanner from './pages/WalletRiskScanner';
+import BlockchainIntelligence from './pages/BlockchainIntelligence';
+import WhaleAlerts from './pages/WhaleAlerts';
+
+
 
 /**
  * Route protection wrapper - Redirects to /login if no token present
@@ -82,6 +92,10 @@ function AppLayout() {
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/profile" element={<ProfileSettings />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/ai-market" element={<AIMarketIntelligence />} />
+          <Route path="/risk-scanner" element={<WalletRiskScanner />} />
+          <Route path="/blockchain-intelligence" element={<BlockchainIntelligence />} />
+          <Route path="/whale-alerts" element={<WhaleAlerts />} />
           <Route path="/admin" element={
             <AdminRoute>
               <AdminPanel />
@@ -141,6 +155,38 @@ function AppLayout() {
 }
 
 export default function App() {
+  const dispatch = useDispatch();
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    const checkSession = async () => {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        try {
+          await dispatch(autoLogin()).unwrap();
+          window.dispatchEvent(new CustomEvent('app_notification', {
+            detail: {
+              message: `🔐 SECURITY RESTORED: Session auto-login node matched on trusted device.`,
+              type: 'success'
+            }
+          }));
+        } catch (err) {
+          console.log("No trusted device session discovered.");
+        }
+      }
+      setCheckingAuth(false);
+    };
+    checkSession();
+  }, [dispatch]);
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-surface-dim/95 flex items-center justify-center font-label-mono text-xs text-primary-container">
+        INITIALIZING SECURE SESSION TUNNEL...
+      </div>
+    );
+  }
+
   return (
     <Router>
       <CryptoMatrixBackground />
@@ -149,6 +195,8 @@ export default function App() {
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
         {/* Protected Dashboard core portals */}
         <Route

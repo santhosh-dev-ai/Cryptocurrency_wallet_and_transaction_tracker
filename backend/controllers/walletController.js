@@ -57,7 +57,8 @@ exports.createWallet = async (req, res, next) => {
         address: wallet.address,
         network: wallet.network,
         label: wallet.label,
-        balance: wallet.balance
+        balance: wallet.balance,
+        isDefault: wallet.isDefault
       },
       seedPhrase: mnemonic // ONLY RETURNED ONCE ON CREATION FOR SECURE BACKUP
     });
@@ -128,7 +129,8 @@ exports.importWallet = async (req, res, next) => {
         address: wallet.address,
         network: wallet.network,
         label: wallet.label,
-        balance: wallet.balance
+        balance: wallet.balance,
+        isDefault: wallet.isDefault
       }
     });
   } catch (error) {
@@ -176,6 +178,7 @@ exports.connectWallet = async (req, res, next) => {
         network: wallet.network,
         label: wallet.label,
         balance: wallet.balance,
+        isDefault: wallet.isDefault,
         isWatchOnly: true
       }
     });
@@ -206,6 +209,7 @@ exports.getWallets = async (req, res, next) => {
           network: wallet.network,
           label: wallet.label,
           balance: wallet.balance,
+          isDefault: wallet.isDefault,
           isWatchOnly: wallet.encryptedPrivateKey === 'WATCH_ONLY'
         };
       })
@@ -284,6 +288,95 @@ exports.exportWallet = async (req, res, next) => {
       success: true,
       privateKey,
       message: 'Private key successfully decrypted.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Rename a wallet label
+ */
+exports.renameWallet = async (req, res, next) => {
+  try {
+    const { label } = req.body;
+    if (!label) {
+      return res.status(400).json({ success: false, message: 'Wallet label is required.' });
+    }
+
+    const wallet = await Wallet.findOne({ _id: req.params.id, userId: req.user.id });
+    if (!wallet) {
+      return res.status(404).json({ success: false, message: 'Wallet node not found.' });
+    }
+
+    wallet.label = label;
+    await wallet.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Wallet renamed successfully.',
+      wallet: {
+        id: wallet._id,
+        address: wallet.address,
+        network: wallet.network,
+        label: wallet.label,
+        balance: wallet.balance,
+        isDefault: wallet.isDefault,
+        isWatchOnly: wallet.encryptedPrivateKey === 'WATCH_ONLY'
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Set a default wallet
+ */
+exports.setDefaultWallet = async (req, res, next) => {
+  try {
+    const wallet = await Wallet.findOne({ _id: req.params.id, userId: req.user.id });
+    if (!wallet) {
+      return res.status(404).json({ success: false, message: 'Wallet node not found.' });
+    }
+
+    // Reset other user wallets for this user to isDefault: false
+    await Wallet.updateMany({ userId: req.user.id }, { isDefault: false });
+
+    wallet.isDefault = true;
+    await wallet.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Wallet set as default successfully.',
+      wallet: {
+        id: wallet._id,
+        address: wallet.address,
+        network: wallet.network,
+        label: wallet.label,
+        balance: wallet.balance,
+        isDefault: wallet.isDefault,
+        isWatchOnly: wallet.encryptedPrivateKey === 'WATCH_ONLY'
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete a connected/watch wallet
+ */
+exports.deleteWallet = async (req, res, next) => {
+  try {
+    const wallet = await Wallet.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+    if (!wallet) {
+      return res.status(404).json({ success: false, message: 'Wallet node not found.' });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Wallet deleted successfully.'
     });
   } catch (error) {
     next(error);

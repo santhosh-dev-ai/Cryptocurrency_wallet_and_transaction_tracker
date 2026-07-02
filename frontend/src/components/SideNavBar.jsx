@@ -13,7 +13,7 @@ export default function SideNavBar({ onOpenConnectModal }) {
     }`;
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-64 z-40 bg-surface-container-low/60 backdrop-blur-md border-r border-outline-variant/20 shadow-2xl flex flex-col py-xl px-md gap-sm pt-24">
+    <aside className="fixed left-0 top-0 h-screen w-64 z-40 bg-surface-container-low/60 backdrop-blur-md border-r border-outline-variant/20 shadow-2xl flex flex-col py-xl px-md gap-sm pt-24 overflow-y-auto scrollbar-thin scrollbar-thumb-outline-variant/20 scrollbar-track-transparent">
       {/* Node Branding Header */}
       <div className="mb-xl px-md">
         <div className="flex items-center gap-sm">
@@ -46,6 +46,22 @@ export default function SideNavBar({ onOpenConnectModal }) {
         <NavLink to="/news" className={linkClasses}>
           <span className="material-symbols-outlined text-xl">feed</span>
           <span className="font-label-mono text-xs uppercase tracking-wider">News</span>
+        </NavLink>
+        <NavLink to="/ai-market" className={linkClasses}>
+          <span className="material-symbols-outlined text-xl">insights</span>
+          <span className="font-label-mono text-xs uppercase tracking-wider">AI Intelligence</span>
+        </NavLink>
+        <NavLink to="/risk-scanner" className={linkClasses}>
+          <span className="material-symbols-outlined text-xl">verified_user</span>
+          <span className="font-label-mono text-xs uppercase tracking-wider">Risk Scanner</span>
+        </NavLink>
+        <NavLink to="/blockchain-intelligence" className={linkClasses}>
+          <span className="material-symbols-outlined text-xl">hub</span>
+          <span className="font-label-mono text-xs uppercase tracking-wider">Block Intel</span>
+        </NavLink>
+        <NavLink to="/whale-alerts" className={linkClasses}>
+          <span className="material-symbols-outlined text-xl">notifications_active</span>
+          <span className="font-label-mono text-xs uppercase tracking-wider">Whale Alerts</span>
         </NavLink>
       </nav>
 

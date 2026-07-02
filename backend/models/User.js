@@ -38,6 +38,12 @@ const UserSchema = new mongoose.Schema({
   emailVerificationToken: String,
   resetPasswordToken: String,
   resetPasswordExpire: Date,
+  resetPasswordOTP: String,
+  resetPasswordOTPExpire: Date,
+  resetPasswordAttempts: {
+    type: Number,
+    default: 0
+  },
   twoFactorEnabled: {
     type: Boolean,
     default: false
@@ -55,6 +61,10 @@ const UserSchema = new mongoose.Schema({
     select: false
   },
   rememberMeToken: {
+    type: String,
+    select: false
+  },
+  recoveryMnemonicHash: {
     type: String,
     select: false
   },

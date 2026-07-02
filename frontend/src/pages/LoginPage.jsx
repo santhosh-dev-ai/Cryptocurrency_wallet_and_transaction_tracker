@@ -44,6 +44,12 @@ export default function LoginPage() {
       } else {
         // Transition straight to biometrics for premium feel
         setStep(3);
+        window.dispatchEvent(new CustomEvent('app_notification', {
+          detail: {
+            message: `🔐 SECURITY ALERT: Successful credentials login authenticated.`,
+            type: 'success'
+          }
+        }));
       }
     } catch (err) {
       console.error(err);
@@ -75,6 +81,12 @@ export default function LoginPage() {
     try {
       await dispatch(verifyMFACode({ code: completeCode, tempToken })).unwrap();
       setStep(3);
+      window.dispatchEvent(new CustomEvent('app_notification', {
+        detail: {
+          message: `🔐 SECURITY ALERT: Google 2FA authorization verified.`,
+          type: 'success'
+        }
+      }));
     } catch (err) {
       console.error(err);
     }
@@ -82,13 +94,13 @@ export default function LoginPage() {
 
   const handleRecoverKey = (e) => {
     e.preventDefault();
-    navigate('/onboarding', { state: { importMode: true, recoveryMode: true } });
+    navigate('/forgot-password');
   };
 
   const handleLostAccess = (e) => {
     e.preventDefault();
-    alert("SECURITY RECOVERY PROTOCOL:\n\nIf you have lost access to your Google Authenticator 2FA device, you can securely recover your account and reset your password by using your 12-word BIP-39 Mnemonic Seed Phrase.\n\nYou will now be redirected to the secure Seed Phrase Recovery Terminal.");
-    navigate('/onboarding', { state: { importMode: true, recoveryMode: true } });
+    alert("SECURITY RECOVERY PROTOCOL:\n\nIf you have lost access to your Google Authenticator 2FA device, please contact the protocol administrator or request a password recovery email using the Forgot Password flow.");
+    navigate('/forgot-password');
   };
 
   // Biometrics scanner simulator progress
@@ -199,7 +211,7 @@ export default function LoginPage() {
               </button>
 
               <div className="flex items-center justify-between text-on-surface-variant font-label-mono text-[10px] tracking-wider mt-md">
-                <button type="button" onClick={handleRecoverKey} className="hover:text-primary-container transition-colors duration-200 font-label-mono uppercase tracking-wider text-[10px]">RECOVER_KEY</button>
+                <button type="button" onClick={handleRecoverKey} className="hover:text-primary-container transition-colors duration-200 font-label-mono uppercase tracking-wider text-[10px]">FORGOT_PASSWORD</button>
                 <Link className="hover:text-primary-container transition-colors duration-200" to="/onboarding">CREATE_NODE</Link>
               </div>
             </form>
@@ -243,32 +255,24 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* STEP 3: MOCK BIOMETRIC FACE SCAN */}
+          {/* STEP 3: ACCOUNT VERIFICATION SUCCESS */}
           {step === 3 && (
             <div className="flex flex-col gap-xl items-center text-center">
-              <div className="relative w-40 h-40 border-2 border-primary-container/20 rounded-full flex items-center justify-center overflow-hidden">
-                <span className="material-symbols-outlined text-primary-container text-[80px] opacity-40">face</span>
-                <div className="scanning-line"></div>
+              <div className="relative w-40 h-40 border-2 border-secondary-fixed-dim/20 rounded-full flex items-center justify-center overflow-hidden bg-secondary-fixed-dim/5 shadow-[0_0_30px_rgba(0,230,57,0.15)] animate-pulse">
+                <span className="material-symbols-outlined text-secondary-fixed-dim text-[80px] drop-shadow-[0_0_10px_rgba(0,230,57,0.4)]">check_circle</span>
               </div>
 
               <div className="space-y-sm">
-                <h3 className="font-headline-lg text-lg text-primary-container uppercase tracking-widest">BIOMETRIC_SCAN</h3>
-                <p className="font-label-mono text-[10px] text-on-surface-variant uppercase tracking-wider">Authenticating unique profile vectors...</p>
+                <h3 className="font-headline-lg text-lg text-secondary-fixed-dim uppercase tracking-widest">ACCOUNT VERIFIED</h3>
+                <p className="font-label-mono text-[10px] text-on-surface-variant uppercase tracking-wider">Establishing secure session tunnel...</p>
               </div>
 
               <div className="w-full bg-surface-container-lowest h-2 rounded-full overflow-hidden">
                 <div
-                  className="bg-primary-container h-full transition-all duration-100 ease-out glow-cyan"
+                  className="bg-secondary-fixed-dim h-full transition-all duration-100 ease-out shadow-[0_0_10px_rgba(0,230,57,0.5)]"
                   style={{ width: `${scanProgress}%` }}
                 ></div>
               </div>
-
-              <button
-                className="font-label-mono text-[10px] text-on-surface-variant hover:text-primary-container transition-colors uppercase tracking-wider"
-                onClick={() => setStep(1)}
-              >
-                Abort Protocol
-              </button>
             </div>
           )}
 

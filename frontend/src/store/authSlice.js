@@ -25,7 +25,6 @@ export const registerUser = createAsyncThunk(
       const response = await API.post('/auth/register', { name, email, password });
       if (response.data.success) {
         localStorage.setItem('token', response.data.token);
-        localStorage.setItem('refreshToken', response.data.refreshToken);
         localStorage.setItem('user', JSON.stringify(response.data.user));
         connectSocket(response.data.user.id);
         return response.data;
@@ -47,7 +46,6 @@ export const loginUser = createAsyncThunk(
         }
         
         localStorage.setItem('token', response.data.token);
-        localStorage.setItem('refreshToken', response.data.refreshToken);
         localStorage.setItem('user', JSON.stringify(response.data.user));
         connectSocket(response.data.user.id);
         
@@ -71,7 +69,23 @@ export const verifyMFACode = createAsyncThunk(
       const response = await API.post('/auth/verify-2fa', { code, tempToken });
       if (response.data.success) {
         localStorage.setItem('token', response.data.token);
-        localStorage.setItem('refreshToken', response.data.refreshToken);
+        localStorage.setItem('user', JSON.stringify(response.data.user));
+        connectSocket(response.data.user.id);
+        return response.data;
+      }
+    } catch (error) {
+      return thunkAPI.rejectWithValue(error.response?.data?.message || error.message);
+    }
+  }
+);
+
+export const autoLogin = createAsyncThunk(
+  'auth/autoLogin',
+  async (_, thunkAPI) => {
+    try {
+      const response = await API.post('/auth/auto-login');
+      if (response.data.success) {
+        localStorage.setItem('token', response.data.token);
         localStorage.setItem('user', JSON.stringify(response.data.user));
         connectSocket(response.data.user.id);
         return response.data;
@@ -112,7 +126,6 @@ const authSlice = createSlice({
   reducers: {
     logoutUser: (state) => {
       localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
       localStorage.removeItem('user');
       disconnectSocket();
       state.user = null;
@@ -120,6 +133,7 @@ const authSlice = createSlice({
       state.tempToken = null;
       state.mfaRequired = false;
       state.error = null;
+      API.post('/auth/logout').catch(() => {});
     },
     clearError: (state) => {
       state.error = null;
@@ -178,6 +192,21 @@ const authSlice = createSlice({
       .addCase(verifyMFACode.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+
+      // Auto Login
+      .addCase(autoLogin.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(autoLogin.fulfilled, (state, action) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+      })
+      .addCase(autoLogin.rejected, (state) => {
+        state.loading = false;
+        // Do not display background auto-login errors to prevent UI noise
       })
       
       // Profile

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
+import API from '../services/api';
+
 
 export default function AIChatDrawer() {
   const [isOpen, setIsOpen] = useState(false);
@@ -7,7 +9,7 @@ export default function AIChatDrawer() {
     {
       id: 1,
       sender: 'bot',
-      text: 'A.E.G.I.S. (Automated Electronic Guardian & Indexing System) online.\n\nGreetings, Operator. I am your secure DeFi co-pilot. Ask me about your wallet balance, recent ledger transactions, live asset valuations, or general web3 analytics.',
+      text: "Hello! I'm AEGIS, your AI-powered Blockchain Intelligence and Security Assistant. I can help you understand cryptocurrencies, blockchain technology, your portfolio, wallet security, market trends, and every feature available in Cryptinel.",
       time: new Date()
     }
   ]);
@@ -174,7 +176,15 @@ You can ask me:
 What parameters shall I index?`;
   };
 
-  const handleSend = (e) => {
+  const handleQuickAction = (actionText) => {
+    setInputValue(actionText);
+    setTimeout(() => {
+      const btn = document.getElementById('aegis-send-btn');
+      if (btn) btn.click();
+    }, 50);
+  };
+
+  const handleSend = async (e) => {
     e.preventDefault();
     if (!inputValue.trim()) return;
 
@@ -189,8 +199,22 @@ What parameters shall I index?`;
     setInputValue('');
     setIsTyping(true);
 
-    // Simulate A.E.G.I.S. response lag
-    setTimeout(() => {
+    try {
+      const response = await API.post('/chat/query', { message: userMessage.text });
+      if (response.data && response.data.success && response.data.text) {
+        const botMessage = {
+          id: Date.now() + 1,
+          sender: 'bot',
+          text: response.data.text,
+          time: new Date()
+        };
+        setMessages((prev) => [...prev, botMessage]);
+      } else {
+        throw new Error('No response text');
+      }
+    } catch (error) {
+      console.warn('Aegis remote service fallback triggered:', error);
+      // Fallback to local rule-based NLP response
       const botText = getBotResponse(userMessage.text);
       const botMessage = {
         id: Date.now() + 1,
@@ -199,8 +223,9 @@ What parameters shall I index?`;
         time: new Date()
       };
       setMessages((prev) => [...prev, botMessage]);
+    } finally {
       setIsTyping(false);
-    }, 750);
+    }
   };
 
   return (
@@ -327,6 +352,31 @@ What parameters shall I index?`;
           <div ref={messagesEndRef} />
         </div>
 
+        {/* Quick Actions Scrollable Row */}
+        <div className="px-md py-sm bg-surface-container-lowest/50 border-t border-outline-variant/10 flex gap-xs overflow-x-auto scrollbar-none z-10">
+          {[
+            'Explain Blockchain',
+            'Analyze Portfolio',
+            'Explain Wallet',
+            'Market Summary',
+            'Security Check',
+            'Scan Wallet',
+            'Explain Gas Fees',
+            'Whale Alerts',
+            'Latest Crypto News',
+            'Explain Cryptinel Features'
+          ].map((action) => (
+            <button
+              key={action}
+              type="button"
+              onClick={() => handleQuickAction(action)}
+              className="flex-shrink-0 bg-surface-container-high/60 border border-outline-variant/20 hover:border-primary-container text-on-surface-variant hover:text-primary-container font-label-mono text-[9px] px-sm py-xs rounded uppercase tracking-wider transition-all duration-300 focus:outline-none"
+            >
+              {action}
+            </button>
+          ))}
+        </div>
+
         {/* Input Message Form */}
         <form
           onSubmit={handleSend}
@@ -340,6 +390,7 @@ What parameters shall I index?`;
             onChange={(e) => setInputValue(e.target.value)}
           />
           <button
+            id="aegis-send-btn"
             type="submit"
             className="h-8 w-8 bg-primary-container text-surface-dim font-bold rounded flex items-center justify-center hover:shadow-[0_0_10px_rgba(0,245,255,0.3)] active:scale-95 transition-all"
           >

@@ -4,6 +4,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const dotenv = require('dotenv');
+const cookieParser = require('cookie-parser');
 
 // Load configurations
 dotenv.config();
@@ -21,6 +22,8 @@ const transactionRoutes = require('./routes/transactionRoutes');
 const marketRoutes = require('./routes/marketRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const chatRoutes = require('./routes/chatRoutes');
+const aiRoutes = require('./routes/aiRoutes');
 
 // Initialize database
 connectDB();
@@ -35,23 +38,27 @@ socketService.init(server);
 coinGeckoService.startPricingScheduler();
 // Start live crypto news scheduler
 newsService.startNewsScheduler();
+// Start live whale alerts monitoring
+const whaleService = require('./services/whaleService');
+whaleService.startWhaleScheduler();
 
 // Security Headers
 app.use(helmet({
   contentSecurityPolicy: false // Disable in development to allow dynamic CDN loading
 }));
 
-// CORS Configuration
+// CORS Configuration (Updated to support credentialed HTTP-only cookies)
 app.use(cors({
-  origin: '*', // Allow all in dev, secure in production
+  origin: true, // Echoes the request origin, allowing CORS with credentials
+  credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'Cookie']
 }));
 
-// Rate Limiting to prevent brute-force attacks
+// Rate Limiting to prevent brute-force attacks (increased limit for dev/testing cycles)
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 300, // Limit each IP to 300 requests per window
+  max: 5000, // Limit each IP to 5000 requests per window
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -61,9 +68,10 @@ const apiLimiter = rateLimit({
 });
 app.use('/api/', apiLimiter);
 
-// Body Parser
+// Body Parser & Cookie Parser
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
 
 // Map API Routes
 app.use('/api/auth', authRoutes);
@@ -72,6 +80,8 @@ app.use('/api/transactions', transactionRoutes);
 app.use('/api/market', marketRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/chat', chatRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Base Route
 app.get('/api/health', (req, res) => {

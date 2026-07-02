@@ -72,6 +72,10 @@ npm run dev
 ```
 *Note: The Vite React server boots up on `http://localhost:5173`. Access this address in a browser to run the interface.*
 
+# Email Service
+RESEND_API_KEY=your_resend_api_key
+EMAIL_FROM=CryptoVault <noreply@yourdomain.com>
+
 ---
 
 ## Containerized Orchestration (Docker Compose)

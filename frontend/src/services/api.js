@@ -4,6 +4,7 @@ const API_BASE_URL = 'http://localhost:5000/api';
 
 const API = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -31,27 +32,22 @@ API.interceptors.response.use(
     if (error.response && error.response.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
       
-      const refreshToken = localStorage.getItem('refreshToken');
-      if (refreshToken) {
-        try {
-          console.log("Access token expired. Fetching refresh token rotation...");
-          const res = await axios.post(`${API_BASE_URL}/auth/refresh-token`, { refreshToken });
+      try {
+        console.log("Access token expired. Fetching refresh token rotation...");
+        const res = await axios.post(`${API_BASE_URL}/auth/refresh-token`, {}, { withCredentials: true });
+        
+        if (res.data.success) {
+          localStorage.setItem('token', res.data.token);
           
-          if (res.data.success) {
-            localStorage.setItem('token', res.data.token);
-            localStorage.setItem('refreshToken', res.data.refreshToken);
-            
-            // Retry the original request with new token
-            originalRequest.headers.Authorization = `Bearer ${res.data.token}`;
-            return API(originalRequest);
-          }
-        } catch (refreshError) {
-          console.error("Refresh token rotation failed. Clearing session...");
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
-          localStorage.removeItem('user');
-          window.location.href = '/login'; // Redirect to login
+          // Retry the original request with new token
+          originalRequest.headers.Authorization = `Bearer ${res.data.token}`;
+          return API(originalRequest);
         }
+      } catch (refreshError) {
+        console.error("Refresh token rotation failed. Clearing session...");
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.location.href = '/login'; // Redirect to login
       }
     }
     

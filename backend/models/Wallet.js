@@ -39,6 +39,10 @@ const WalletSchema = new mongoose.Schema({
     type: String,
     default: 'Primary Wallet'
   },
+  isDefault: {
+    type: Boolean,
+    default: false
+  },
   createdAt: {
     type: Date,
     default: Date.now
