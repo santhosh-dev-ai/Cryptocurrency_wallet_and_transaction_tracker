@@ -20,13 +20,15 @@ const initialState = {
 // Async Thunks
 export const registerUser = createAsyncThunk(
   'auth/register',
-  async ({ name, email, password }, thunkAPI) => {
+  async ({ name, email, password, mnemonic }, thunkAPI) => {
     try {
-      const response = await API.post('/auth/register', { name, email, password });
+      const response = await API.post('/auth/register', { name, email, password, mnemonic });
       if (response.data.success) {
-        localStorage.setItem('token', response.data.token);
-        localStorage.setItem('user', JSON.stringify(response.data.user));
-        connectSocket(response.data.user.id);
+        if (response.data.token) {
+          localStorage.setItem('token', response.data.token);
+          localStorage.setItem('user', JSON.stringify(response.data.user));
+          connectSocket(response.data.user.id);
+        }
         return response.data;
       }
     } catch (error) {
@@ -44,16 +46,35 @@ export const loginUser = createAsyncThunk(
         if (response.data.mfaRequired) {
           return response.data; // Return mfaRequired state and tempToken
         }
-        
+
         localStorage.setItem('token', response.data.token);
         localStorage.setItem('user', JSON.stringify(response.data.user));
         connectSocket(response.data.user.id);
-        
         if (rememberMe) {
           localStorage.setItem('rememberMe', 'true');
         } else {
           localStorage.removeItem('rememberMe');
         }
+        return response.data;
+      }
+    } catch (error) {
+      return thunkAPI.rejectWithValue(error.response?.data?.message || error.message);
+    }
+  }
+);
+
+export const restoreUserWallet = createAsyncThunk(
+  'auth/restoreWallet',
+  async ({ mnemonic, password }, thunkAPI) => {
+    try {
+      const response = await API.post('/auth/restore-wallet', { mnemonic, password });
+      if (response.data.success) {
+        if (response.data.mfaRequired) {
+          return response.data; // Return mfaRequired state and tempToken
+        }
+        localStorage.setItem('token', response.data.token);
+        localStorage.setItem('user', JSON.stringify(response.data.user));
+        connectSocket(response.data.user.id);
         return response.data;
       }
     } catch (error) {
@@ -133,7 +154,7 @@ const authSlice = createSlice({
       state.tempToken = null;
       state.mfaRequired = false;
       state.error = null;
-      API.post('/auth/logout').catch(() => {});
+      API.post('/auth/logout').catch(() => { });
     },
     clearError: (state) => {
       state.error = null;
@@ -155,7 +176,7 @@ const authSlice = createSlice({
         state.loading = false;
         state.error = action.payload;
       })
-      
+
       // Login
       .addCase(loginUser.pending, (state) => {
         state.loading = true;
@@ -176,7 +197,28 @@ const authSlice = createSlice({
         state.loading = false;
         state.error = action.payload;
       })
-      
+
+      // Restore Wallet
+      .addCase(restoreUserWallet.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+        state.mfaRequired = false;
+      })
+      .addCase(restoreUserWallet.fulfilled, (state, action) => {
+        state.loading = false;
+        if (action.payload.mfaRequired) {
+          state.mfaRequired = true;
+          state.tempToken = action.payload.tempToken;
+        } else {
+          state.user = action.payload.user;
+          state.token = action.payload.token;
+        }
+      })
+      .addCase(restoreUserWallet.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+
       // 2FA Verification
       .addCase(verifyMFACode.pending, (state) => {
         state.loading = true;
@@ -208,12 +250,12 @@ const authSlice = createSlice({
         state.loading = false;
         // Do not display background auto-login errors to prevent UI noise
       })
-      
+
       // Profile
       .addCase(getProfile.fulfilled, (state, action) => {
         state.user = action.payload;
       })
-      
+
       // Logs
       .addCase(getActivityLogs.pending, (state) => {
         state.logsLoading = true;

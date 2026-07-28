@@ -22,7 +22,7 @@ exports.getWalletAnalytics = async (req, res, next) => {
     transactions.forEach(tx => {
       gasSpent += tx.gasFee;
       totalVolume += tx.amount;
-      
+
       if (walletAddresses.includes(tx.receiver.toLowerCase())) {
         incomingTx++;
       } else {

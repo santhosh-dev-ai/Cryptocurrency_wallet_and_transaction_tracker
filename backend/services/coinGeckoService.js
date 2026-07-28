@@ -33,7 +33,7 @@ async function fetchCoinsData() {
   try {
     const idsString = DEFAULT_COIN_IDS.join(',');
     const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${idsString}&order=market_cap_desc`;
-    
+
     // Add CoinGecko API Key header if available
     const config = {};
     if (process.env.COINGECKO_API_KEY) {
@@ -48,19 +48,19 @@ async function fetchCoinsData() {
     }
   } catch (error) {
     console.warn("CoinGecko API unavailable (Rate limit or network issues). Falling back to mock generator.");
-    
+
     // If cache is empty, seed it with mock list
     if (coinsCache.length === 0) {
       coinsCache = JSON.parse(JSON.stringify(MOCK_COINS));
     }
-    
+
     // Simulate minor fluctuations in cached assets
     coinsCache = coinsCache.map(coin => {
       const volatility = 0.015; // 1.5% max shift
       const deltaPercent = (Math.random() - 0.5) * volatility;
       const originalPrice = coin.current_price;
       const newPrice = originalPrice * (1 + deltaPercent);
-      
+
       return {
         ...coin,
         current_price: parseFloat(newPrice.toFixed(4)),
@@ -69,10 +69,10 @@ async function fetchCoinsData() {
       };
     });
   }
-  
+
   // Send websocket pricing update notification to all listeners
   socketService.broadcast('price_update', coinsCache);
-  
+
   return coinsCache;
 }
 
@@ -96,7 +96,7 @@ async function getCoinHistory(coinId, days = 7) {
     if (process.env.COINGECKO_API_KEY) {
       config.headers = { 'x-cg-demo-api-key': process.env.COINGECKO_API_KEY };
     }
-    
+
     const response = await axios.get(url, config);
     if (response.data && response.data.prices) {
       return response.data.prices.map(([timestamp, price]) => ({
@@ -112,7 +112,7 @@ async function getCoinHistory(coinId, days = 7) {
     const now = Date.now();
     const targetCoin = MOCK_COINS.find(c => c.id === coinId) || MOCK_COINS[0];
     let initialPrice = targetCoin.current_price * 0.9; // Start slightly lower
-    
+
     for (let i = 0; i < pointsCount; i++) {
       const timeOffset = (pointsCount - i) * (24 / 4) * 60 * 60 * 1000;
       initialPrice = initialPrice * (1 + (Math.random() - 0.48) * 0.02); // upward biased random walk

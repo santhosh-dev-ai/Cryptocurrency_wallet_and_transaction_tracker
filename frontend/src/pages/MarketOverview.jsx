@@ -13,7 +13,7 @@ export default function MarketOverview() {
   }, [dispatch]);
 
   return (
-    <div className="max-w-[1440px] mx-auto p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
+    <div className="w-full p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       <div className="pb-xs border-b border-outline-variant/15 flex justify-between items-center">
         <div>
           <h3 className="font-headline-lg text-lg text-primary uppercase tracking-widest">Global Asset Index</h3>

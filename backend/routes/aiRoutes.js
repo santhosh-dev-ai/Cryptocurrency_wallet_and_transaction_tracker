@@ -31,7 +31,7 @@ router.post('/forecast', async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Coin ID is required.' });
     }
 
-    const history = await coinGeckoService.getCoinHistory(coinId, 7);
+    const history = await coinGeckoService.getCoinHistory(coinId, 30);
     const result = await aiService.generateTrendForecast(coinId, history);
     res.status(200).json({ success: true, data: result });
   } catch (error) {

@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import API from '../services/api';
-import { 
-  ResponsiveContainer, AreaChart, Area, XAxis, YAxis, 
-  Tooltip, PieChart, Pie, Cell, Legend 
+import {
+  ResponsiveContainer, AreaChart, Area, XAxis, YAxis,
+  Tooltip, PieChart, Pie, Cell, Legend
 } from 'recharts';
 
 export default function AIMarketIntelligence() {
+  const navigate = useNavigate();
   // Tabs: 'market', 'forecast', 'simulator', 'advisor'
   const [activeTab, setActiveTab] = useState('market');
-  
+
   // Market Intelligence state
   const [marketIntel, setMarketIntel] = useState(null);
   const [intelLoading, setIntelLoading] = useState(true);
@@ -19,105 +21,158 @@ export default function AIMarketIntelligence() {
   const [forecastLoading, setForecastLoading] = useState(false);
 
   // Investment Simulator state
-  const [simAmount, setSimAmount] = useState(10000); // INR
-  const [simPeriod, setSimPeriod] = useState('1y'); // '3m', '6m', '1y'
+  const [simAmount, setSimAmount] = useState(''); // INR
+  const [simPeriod, setSimPeriod] = useState('1y'); // '1w', '1m', '3m', '6m', '1y', '2y', '3y', '5y'
   const [simToken, setSimToken] = useState('ethereum');
   const [simResult, setSimResult] = useState(null);
+  const [simLoading, setSimLoading] = useState(false);
+  const [coinOptions, setCoinOptions] = useState([]);
 
   // Advisor state
   const [advisorData, setAdvisorData] = useState(null);
   const [advisorLoading, setAdvisorLoading] = useState(true);
 
-  // Fetch Market Intelligence
+  // Fetch coin options dynamically to support all 13+ cryptocurrencies
   useEffect(() => {
-    const fetchMarketIntel = async () => {
-      setIntelLoading(true);
+    const fetchCoins = async () => {
       try {
-        const res = await API.post('/ai/market-intelligence');
+        const res = await API.get('/market/prices');
         if (res.data.success) {
-          setMarketIntel(res.data.data);
+          setCoinOptions(res.data.prices);
         }
       } catch (err) {
-        console.error("Failed to load AI market intelligence", err);
-      } finally {
-        setIntelLoading(false);
+        console.error("Failed to load coin options for simulator", err);
       }
     };
-    fetchMarketIntel();
+    fetchCoins();
   }, []);
 
-  // Fetch Forecast when coin changes
-  useEffect(() => {
-    const fetchForecast = async () => {
-      setForecastLoading(true);
-      try {
-        const res = await API.post('/ai/forecast', { coinId: selectedCoin });
-        if (res.data.success) {
-          setForecast(res.data.data);
-        }
-      } catch (err) {
-        console.error("Failed to load forecast for " + selectedCoin, err);
-      } finally {
-        setForecastLoading(false);
+  const fetchMarketIntel = async (force = false) => {
+    if (marketIntel && !force) return;
+    setIntelLoading(true);
+    try {
+      const res = await API.post('/ai/market-intelligence');
+      if (res.data.success) {
+        setMarketIntel(res.data.data);
       }
-    };
-    fetchForecast();
+    } catch (err) {
+      console.error("Failed to load AI market intelligence", err);
+    } finally {
+      setIntelLoading(false);
+    }
+  };
+
+  const fetchForecast = async (force = false) => {
+    if (forecast && !force && selectedCoin === forecast.coinId) return;
+    setForecastLoading(true);
+    try {
+      const res = await API.post('/ai/forecast', { coinId: selectedCoin });
+      if (res.data.success) {
+        setForecast({ ...res.data.data, coinId: selectedCoin });
+      }
+    } catch (err) {
+      console.error("Failed to load forecast for " + selectedCoin, err);
+    } finally {
+      setForecastLoading(false);
+    }
+  };
+
+  const fetchAdvisor = async (force = false) => {
+    if (advisorData && !force) return;
+    setAdvisorLoading(true);
+    try {
+      const res = await API.post('/ai/portfolio-advisor');
+      if (res.data.success) {
+        setAdvisorData(res.data.data);
+      }
+    } catch (err) {
+      console.error("Failed to load portfolio advisor", err);
+    } finally {
+      setAdvisorLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'market') {
+      fetchMarketIntel();
+    } else if (activeTab === 'forecast') {
+      fetchForecast();
+    } else if (activeTab === 'advisor') {
+      fetchAdvisor();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'forecast') {
+      fetchForecast(true);
+    }
   }, [selectedCoin]);
 
-  // Fetch Portfolio Advisor
-  useEffect(() => {
-    const fetchAdvisor = async () => {
-      setAdvisorLoading(true);
-      try {
-        const res = await API.post('/ai/portfolio-advisor');
-        if (res.data.success) {
-          setAdvisorData(res.data.data);
-        }
-      } catch (err) {
-        console.error("Failed to load portfolio advisor", err);
-      } finally {
-        setAdvisorLoading(false);
-      }
-    };
-    fetchAdvisor();
-  }, []);
-
   // Run Simulator
-  const handleSimulate = (e) => {
+  const handleSimulate = async (e) => {
     e.preventDefault();
-    
-    // Quick simulator calculations based on token selection
-    const coinRateMultiplier = simToken === 'bitcoin' ? 1.45 : simToken === 'ethereum' ? 1.62 : 2.10;
-    const initialPrice = simToken === 'bitcoin' ? 45000 : simToken === 'ethereum' ? 2200 : 80;
-    const currentPrice = initialPrice * coinRateMultiplier;
-    
-    const profit = simAmount * (coinRateMultiplier - 1);
-    const roi = ((coinRateMultiplier - 1) * 100).toFixed(2);
-    const finalVal = simAmount + profit;
+    const amountVal = Number(simAmount);
+    if (!amountVal || amountVal <= 0) return;
+    setSimLoading(true);
 
-    // Simulate Chart Nodes
-    const simChartData = [
-      { name: 'Start', value: simAmount },
-      { name: '1 Month', value: simAmount * (1 + (coinRateMultiplier - 1) * 0.15) },
-      { name: '3 Months', value: simAmount * (1 + (coinRateMultiplier - 1) * 0.4) },
-      { name: '6 Months', value: simAmount * (1 + (coinRateMultiplier - 1) * 0.7) },
-      { name: 'Current', value: finalVal }
-    ];
+    const periodDaysMap = {
+      '1w': 7,
+      '1m': 30,
+      '3m': 90,
+      '6m': 180,
+      '1y': 365,
+      '2y': 730,
+      '3y': 1095,
+      '5y': 1825
+    };
 
-    setSimResult({
-      initial: simAmount,
-      currentValue: finalVal,
-      roi,
-      profit,
-      chartData: simChartData
-    });
+    const days = periodDaysMap[simPeriod] || 365;
+
+    try {
+      const res = await API.get(`/market/history/${simToken}?days=${days}`);
+      if (res.data.success && res.data.history && res.data.history.length > 0) {
+        const historyData = res.data.history;
+        const initialPriceUsd = historyData[0].price;
+        const finalPriceUsd = historyData[historyData.length - 1].price;
+
+        const USD_TO_INR = 83; // Standard conversion rate for INR display
+        const initialPriceInr = initialPriceUsd * USD_TO_INR;
+        const finalPriceInr = finalPriceUsd * USD_TO_INR;
+
+        const coinsPurchased = amountVal / initialPriceInr;
+        const currentValue = coinsPurchased * finalPriceInr;
+        const profit = currentValue - amountVal;
+        const roi = (((finalPriceInr - initialPriceInr) / initialPriceInr) * 100).toFixed(2);
+
+        const chartData = historyData.map((pt) => {
+          const date = new Date(pt.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+          const value = coinsPurchased * (pt.price * USD_TO_INR);
+          return {
+            name: date,
+            value: parseFloat(value.toFixed(2))
+          };
+        });
+
+        setSimResult({
+          initial: amountVal,
+          currentValue,
+          roi,
+          profit,
+          chartData
+        });
+      }
+    } catch (err) {
+      console.error("Investment simulation execution failed", err);
+    } finally {
+      setSimLoading(false);
+    }
   };
 
   // Pie chart colors
   const COLORS = ['#00f5ff', '#00e639', '#ffcc00', '#ff3366'];
 
   return (
-    <div className="flex-1 overflow-y-auto p-gutter space-y-lg pt-24 pl-72 pr-8 text-on-surface">
+    <div className="w-full p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       {/* Page Header */}
       <div className="flex items-center justify-between border-b border-outline-variant/20 pb-md">
         <div>
@@ -135,11 +190,10 @@ export default function AIMarketIntelligence() {
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`font-label-mono text-[10px] px-md py-xs rounded uppercase tracking-wider transition-all duration-300 ${
-                activeTab === tab 
-                  ? 'bg-primary-container text-surface-dim font-bold shadow-[0_0_10px_rgba(0,245,255,0.35)]'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/20'
-              }`}
+              className={`font-label-mono text-[10px] px-md py-xs rounded uppercase tracking-wider transition-all duration-300 ${activeTab === tab
+                ? 'bg-primary-container text-surface-dim font-bold shadow-[0_0_10px_rgba(0,245,255,0.35)]'
+                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/20'
+                }`}
             >
               {tab}
             </button>
@@ -150,6 +204,16 @@ export default function AIMarketIntelligence() {
       {/* TAB 1: MARKET INTELLIGENCE OVERVIEW */}
       {activeTab === 'market' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
+          <div className="col-span-3 flex justify-between items-center bg-surface-container-low/30 p-sm rounded-lg border border-outline-variant/10">
+            <span className="font-label-mono text-[10px] text-on-surface-variant uppercase tracking-wider">Real-time AI Market Intelligence Feed</span>
+            <button
+              onClick={() => fetchMarketIntel(true)}
+              className="flex items-center gap-xs text-[10px] uppercase font-bold text-primary-container hover:text-on-surface bg-primary-container/10 px-sm py-1 rounded border border-primary-container/20 transition-all cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[12px]">refresh</span>
+              Refresh Analysis
+            </button>
+          </div>
           {intelLoading ? (
             <div className="col-span-3 text-center py-xl font-label-mono text-xs text-primary-container animate-pulse">
               ANALYZING GLOBAL ORDER BOOKS...
@@ -221,17 +285,26 @@ export default function AIMarketIntelligence() {
           <div className="glass-card glass-panel rounded-xl p-lg border border-white/5 space-y-md">
             <div className="flex items-center justify-between">
               <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider">Historical Trend Extrapolation</h3>
-              
-              <select
-                value={selectedCoin}
-                onChange={(e) => setSelectedCoin(e.target.value)}
-                className="bg-surface-dim border border-outline-variant/30 rounded px-sm py-xs font-label-mono text-xs text-on-surface"
-              >
-                <option value="bitcoin">Bitcoin (BTC)</option>
-                <option value="ethereum">Ethereum (ETH)</option>
-                <option value="solana">Solana (SOL)</option>
-                <option value="polygon">Polygon (MATIC)</option>
-              </select>
+
+              <div className="flex items-center gap-sm">
+                <button
+                  onClick={() => fetchForecast(true)}
+                  className="flex items-center gap-xs text-[10px] uppercase font-bold text-primary-container hover:text-on-surface bg-primary-container/10 px-sm py-1 rounded border border-primary-container/20 transition-all cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[12px]">refresh</span>
+                  Refresh
+                </button>
+                <select
+                  value={selectedCoin}
+                  onChange={(e) => setSelectedCoin(e.target.value)}
+                  className="bg-surface-dim border border-outline-variant/30 rounded px-sm py-xs font-label-mono text-xs text-on-surface"
+                >
+                  <option value="bitcoin">Bitcoin (BTC)</option>
+                  <option value="ethereum">Ethereum (ETH)</option>
+                  <option value="solana">Solana (SOL)</option>
+                  <option value="polygon">Polygon (MATIC)</option>
+                </select>
+              </div>
             </div>
 
             {forecastLoading ? (
@@ -290,7 +363,11 @@ export default function AIMarketIntelligence() {
                 <input
                   type="number"
                   value={simAmount}
-                  onChange={(e) => setSimAmount(Number(e.target.value))}
+                  placeholder="Enter amount"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSimAmount(val === '' ? '' : Number(val));
+                  }}
                   className="w-full bg-surface-dim border border-outline-variant/30 rounded px-sm py-md text-on-surface font-label-mono text-xs focus:ring-1 focus:ring-primary-container"
                 />
               </div>
@@ -303,9 +380,28 @@ export default function AIMarketIntelligence() {
                     onChange={(e) => setSimToken(e.target.value)}
                     className="w-full bg-surface-dim border border-outline-variant/30 rounded px-sm py-md text-on-surface font-label-mono text-xs"
                   >
-                    <option value="bitcoin">Bitcoin (BTC)</option>
-                    <option value="ethereum">Ethereum (ETH)</option>
-                    <option value="solana">Solana (SOL)</option>
+                    {coinOptions.length > 0 ? (
+                      coinOptions.map(c => (
+                        <option key={c.id} value={c.id}>{c.name} ({c.symbol.toUpperCase()})</option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="bitcoin">Bitcoin (BTC)</option>
+                        <option value="ethereum">Ethereum (ETH)</option>
+                        <option value="solana">Solana (SOL)</option>
+                        <option value="binancecoin">BNB (BNB)</option>
+                        <option value="ripple">XRP (XRP)</option>
+                        <option value="cardano">Cardano (ADA)</option>
+                        <option value="dogecoin">Dogecoin (DOGE)</option>
+                        <option value="polkadot">Polkadot (DOT)</option>
+                        <option value="avalanche-2">Avalanche (AVAX)</option>
+                        <option value="chainlink">Chainlink (LINK)</option>
+                        <option value="uniswap">Uniswap (UNI)</option>
+                        <option value="polygon">Polygon (MATIC)</option>
+                        <option value="near">NEAR Protocol (NEAR)</option>
+                        <option value="litecoin">Litecoin (LTC)</option>
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -316,9 +412,14 @@ export default function AIMarketIntelligence() {
                     onChange={(e) => setSimPeriod(e.target.value)}
                     className="w-full bg-surface-dim border border-outline-variant/30 rounded px-sm py-md text-on-surface font-label-mono text-xs"
                   >
+                    <option value="1w">1 Week Ago</option>
+                    <option value="1m">1 Month Ago</option>
                     <option value="3m">3 Months Ago</option>
                     <option value="6m">6 Months Ago</option>
                     <option value="1y">1 Year Ago</option>
+                    <option value="2y">2 Years Ago</option>
+                    <option value="3y">3 Years Ago</option>
+                    <option value="5y">5 Years Ago</option>
                   </select>
                 </div>
               </div>
@@ -363,8 +464,8 @@ export default function AIMarketIntelligence() {
                     <AreaChart data={simResult.chartData}>
                       <defs>
                         <linearGradient id="simGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#00f5ff" stopOpacity={0.4}/>
-                          <stop offset="95%" stopColor="#00f5ff" stopOpacity={0}/>
+                          <stop offset="5%" stopColor="#00f5ff" stopOpacity={0.4} />
+                          <stop offset="95%" stopColor="#00f5ff" stopOpacity={0} />
                         </linearGradient>
                       </defs>
                       <XAxis dataKey="name" stroke="#ffffff30" style={{ fontSize: '9px', fontFamily: 'monospace' }} />
@@ -387,16 +488,42 @@ export default function AIMarketIntelligence() {
       {/* TAB 4: SMART PORTFOLIO ADVISOR */}
       {activeTab === 'advisor' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
+          {(!advisorLoading && !advisorData?.noWallets) && (
+            <div className="col-span-3 flex justify-between items-center bg-surface-container-low/30 p-sm rounded-lg border border-outline-variant/10">
+              <span className="font-label-mono text-[10px] text-on-surface-variant uppercase tracking-wider">Secure AI Portfolio Advisor Audit</span>
+              <button
+                onClick={() => fetchAdvisor(true)}
+                className="flex items-center gap-xs text-[10px] uppercase font-bold text-primary-container hover:text-on-surface bg-primary-container/10 px-sm py-1 rounded border border-primary-container/20 transition-all cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[12px]">refresh</span>
+                Refresh Audit
+              </button>
+            </div>
+          )}
           {advisorLoading ? (
             <div className="col-span-3 text-center py-xl font-label-mono text-xs text-primary-container animate-pulse">
               ANALYZING NODE DIVERSIFICATION PATTERNS...
+            </div>
+          ) : advisorData?.noWallets ? (
+            <div className="col-span-3 glass-card glass-panel rounded-xl p-xl border border-white/5 flex flex-col items-center justify-center text-center space-y-md py-12">
+              <span className="material-symbols-outlined text-primary-container text-[48px] animate-pulse font-bold">account_balance_wallet</span>
+              <h3 className="font-headline-lg text-base text-primary-container uppercase tracking-wider">No Wallet Connected</h3>
+              <p className="font-body-md text-sm text-on-surface-variant/90 max-w-md">
+                Please establish or connect a secure wallet address first. The AI Portfolio Advisor requires access to your portfolio allocation and asset distribution vectors to generate personalized security recommendations.
+              </p>
+              <button
+                onClick={() => navigate('/wallet')}
+                className="bg-primary-container text-surface-dim font-label-mono font-bold px-lg py-md rounded-lg hover:shadow-[0_0_15px_rgba(0,245,255,0.4)] active:scale-95 transition-all duration-300 uppercase tracking-wider text-xs border border-primary-container"
+              >
+                Go to Wallets
+              </button>
             </div>
           ) : (
             <>
               {/* Health Metrics */}
               <div className="glass-card glass-panel rounded-xl p-lg border border-white/5 space-y-md flex flex-col justify-between">
                 <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider">Health Assessment</h3>
-                
+
                 <div className="space-y-sm font-label-mono text-xs pt-xs">
                   <div className="flex justify-between border-b border-outline-variant/15 pb-sm">
                     <span>Portfolio Health:</span>
@@ -420,7 +547,7 @@ export default function AIMarketIntelligence() {
               {/* Asset Allocations */}
               <div className="glass-card glass-panel rounded-xl p-lg border border-white/5 space-y-xs flex flex-col justify-between">
                 <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider mb-sm">Asset Allocation</h3>
-                
+
                 {advisorData?.allocations && advisorData.allocations.length > 0 ? (
                   <div className="h-44 flex items-center justify-center">
                     <ResponsiveContainer width="100%" height="100%">
@@ -454,7 +581,7 @@ export default function AIMarketIntelligence() {
               {/* Suggestions & Warnings */}
               <div className="glass-card glass-panel rounded-xl p-lg border border-white/5 col-span-1 md:col-span-3 space-y-md">
                 <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider">AI Advisor Recommendations</h3>
-                
+
                 <div className="space-y-sm">
                   <h4 className="font-label-mono text-xs text-secondary-fixed uppercase tracking-wider">Allocation Suggestions:</h4>
                   <ul className="list-disc pl-md text-sm text-on-surface-variant/90 space-y-xs">

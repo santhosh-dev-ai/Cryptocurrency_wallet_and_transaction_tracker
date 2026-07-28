@@ -64,10 +64,10 @@ async function fetchLiveNews() {
       },
       timeout: 8000
     });
-    
+
     const xml = response.data;
     const items = xml.split('<item>');
-    
+
     if (items.length > 1) {
       const parsedItems = items.slice(1).map((item, idx) => {
         const titleMatch = item.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/) || item.match(/<title>([\s\S]*?)<\/title>/);
@@ -77,7 +77,7 @@ async function fetchLiveNews() {
         const categoryMatch = item.match(/<category><!\[CDATA\[([\s\S]*?)\]\]><\/category>/) || item.match(/<category>([\s\S]*?)<\/category>/);
 
         const title = titleMatch ? titleMatch[1].trim() : 'Breaking Cryptographic Telemetry';
-        
+
         let link = linkMatch ? linkMatch[1].trim() : 'https://cointelegraph.com';
         if (link.includes('<![CDATA[')) {
           link = link.replace('<![CDATA[', '').replace(']]>', '');
@@ -93,7 +93,7 @@ async function fetchLiveNews() {
         const lowerTitle = title.toLowerCase();
         const bullishWords = ['surge', 'up', 'grow', 'rise', 'gain', 'high', 'record', 'bull', 'positive', 'adopt', 'partner', 'buy', 'approved', 'approve', 'boost', 'soar', 'skyrocket'];
         const bearishWords = ['drop', 'fall', 'down', 'low', 'bear', 'negative', 'crash', 'hack', 'exploit', 'sell', 'ban', 'restrict', 'regulate', 'warn', 'fine', 'lawsuit', 'sink', 'plunge'];
-        
+
         if (bullishWords.some(w => lowerTitle.includes(w))) sentiment = 'bullish';
         else if (bearishWords.some(w => lowerTitle.includes(w))) sentiment = 'bearish';
 

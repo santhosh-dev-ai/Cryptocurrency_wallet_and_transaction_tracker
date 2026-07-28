@@ -1,12 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import API from '../services/api';
-import { 
+import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend
 } from 'recharts';
+import io from 'socket.io-client';
 
 export default function BlockchainIntelligence() {
   const [whaleAlerts, setWhaleAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [nodes, setNodes] = useState([]);
+  const [links, setLinks] = useState([]);
+  const [relationships, setRelationships] = useState([]);
+  const [flowData, setFlowData] = useState([]);
 
   // Zoom & Pan states for interactive graph
   const [scale, setScale] = useState(1.0);
@@ -15,55 +20,221 @@ export default function BlockchainIntelligence() {
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoveredNode, setHoveredNode] = useState(null);
 
-  // Fetch recent whale alerts to display whale tracking
+  // Fetch recent whale alerts, wallets and transaction history
   useEffect(() => {
-    const fetchWhaleAlerts = async () => {
+    const fetchData = async () => {
+      setLoading(true);
       try {
-        const res = await API.get('/ai/whale-alerts');
-        if (res.data.success) {
-          setWhaleAlerts(res.data.data);
+        // Fetch whale alerts
+        const whaleRes = await API.get('/ai/whale-alerts');
+        if (whaleRes.data.success) {
+          setWhaleAlerts(whaleRes.data.data);
         }
+
+        // Fetch wallets
+        const walletsRes = await API.get('/wallets/list');
+        const wallets = walletsRes.data.wallets || [];
+
+        // Fetch transactions
+        const txRes = await API.get('/transactions/history?limit=50');
+        const txs = txRes.data.transactions || [];
+
+        const nodeMap = new Map();
+        const linksList = [];
+        const relationshipsList = [];
+
+        // 1. Add user wallets as central/primary nodes
+        wallets.forEach((w, index) => {
+          const addrKey = w.address.toLowerCase();
+          nodeMap.set(addrKey, {
+            id: addrKey,
+            label: `${w.label} (${w.address.substring(0, 6)}...${w.address.slice(-4)})`,
+            x: 180 + index * 180,
+            y: 220 + (index % 2) * 60,
+            details: `${w.network.toUpperCase()} Wallet Address`,
+            volume: `${w.balance.toFixed(4)} ${w.network === 'solana' ? 'SOL' : w.network === 'polygon' ? 'MATIC' : 'ETH'}`,
+            risk: 'Low (12/100)',
+            color: '#00f5ff'
+          });
+        });
+
+        // Add a default node if user has no wallets
+        if (wallets.length === 0) {
+          const defaultKey = '0x82f0000000000000000000000000000000000f2e';
+          nodeMap.set(defaultKey, {
+            id: defaultKey,
+            label: 'Primary Node (0x82f...F2e)',
+            x: 200,
+            y: 200,
+            details: 'Virtual Tracking Node',
+            volume: '0.00 ETH',
+            risk: 'Low (5/100)',
+            color: '#00f5ff'
+          });
+        }
+
+        let p2pInflow = 0;
+        let p2pOutflow = 0;
+        let exchangesInflow = 0;
+        let exchangesOutflow = 0;
+        let defiInflow = 0;
+        let defiOutflow = 0;
+        let mixersInflow = 0;
+        let mixersOutflow = 0;
+
+        // 2. Add transaction endpoints
+        txs.forEach((tx, idx) => {
+          const sender = tx.sender.toLowerCase();
+          const receiver = tx.receiver.toLowerCase();
+          const amount = tx.amount;
+          const coinSymbol = tx.network === 'solana' ? 'SOL' : tx.network === 'polygon' ? 'MATIC' : 'ETH';
+
+          // Classify flow categories
+          const isExchange = receiver.includes('binance') || receiver.includes('coinbase') || receiver.includes('okx') || receiver.includes('kraken') || receiver.includes('exchange');
+          const isMixer = receiver.includes('tornado') || receiver.includes('mixer');
+          const isDeFi = receiver.includes('uniswap') || receiver.includes('pool') || receiver.includes('pancake');
+
+          // Sum inflows/outflows for flow data chart
+          const usdEquivalent = amount * (coinSymbol === 'SOL' ? 140 : coinSymbol === 'MATIC' ? 0.70 : 3500);
+
+          if (wallets.some(w => w.address.toLowerCase() === sender)) {
+            // Outflow
+            if (isExchange) exchangesOutflow += usdEquivalent;
+            else if (isMixer) mixersOutflow += usdEquivalent;
+            else if (isDeFi) defiOutflow += usdEquivalent;
+            else p2pOutflow += usdEquivalent;
+          } else {
+            // Inflow
+            if (isExchange) exchangesInflow += usdEquivalent;
+            else if (isMixer) mixersInflow += usdEquivalent;
+            else if (isDeFi) defiInflow += usdEquivalent;
+            else p2pInflow += usdEquivalent;
+          }
+
+          if (!nodeMap.has(sender)) {
+            nodeMap.set(sender, {
+              id: sender,
+              label: `Node (${sender.substring(0, 6)}...${sender.slice(-4)})`,
+              x: 100 + (idx * 160) % 650,
+              y: 80 + (idx * 90) % 280,
+              details: 'External Address Node',
+              volume: 'Active Ledger Participant',
+              risk: 'Low (15/100)',
+              color: '#00e639'
+            });
+          }
+
+          if (!nodeMap.has(receiver)) {
+            let color = '#00e639';
+            let risk = 'Low (15/100)';
+            let details = 'External Address Node';
+
+            if (isMixer) {
+              color = '#ff3366';
+              risk = 'Critical (98/100)';
+              details = 'Privacy Protocol / Mixer Contract';
+            } else if (isDeFi) {
+              color = '#ffcc00';
+              risk = 'Medium (25/100)';
+              details = 'DeFi Liquidity Pool Contract';
+            } else if (isExchange) {
+              color = '#00e639';
+              risk = 'Low (5/100)';
+              details = 'Centralized Exchange Node';
+            }
+
+            nodeMap.set(receiver, {
+              id: receiver,
+              label: isMixer ? 'Tornado Cash (Mixer)' : isDeFi ? 'DeFi Liquidity Pool' : `Node (${receiver.substring(0, 6)}...${receiver.slice(-4)})`,
+              x: 150 + (idx * 140) % 680,
+              y: 110 + (idx * 80) % 290,
+              details,
+              volume: 'Active Ledger Participant',
+              risk,
+              color
+            });
+          }
+
+          linksList.push({
+            source: sender,
+            target: receiver,
+            label: `${amount} ${coinSymbol}`
+          });
+
+          relationshipsList.push({
+            source: nodeMap.get(sender)?.label.split(' ')[0] || 'Node',
+            target: nodeMap.get(receiver)?.label.split(' ')[0] || 'Node',
+            amount: `${amount} ${coinSymbol}`,
+            strength: isMixer ? 'Critical' : (amount > 5 ? 'High Risk' : 'Medium')
+          });
+        });
+
+        // Add default/fallback relationships if none exist
+        if (linksList.length === 0) {
+          const firstKey = Array.from(nodeMap.keys())[0];
+          const binanceKey = '0xbinancehotwalletaddress000000000000000';
+          nodeMap.set(binanceKey, {
+            id: binanceKey,
+            label: 'Binance Hot Wallet',
+            x: 450,
+            y: 120,
+            details: 'Centralized Exchange Hot Node',
+            volume: '45,200 ETH',
+            risk: 'Low (5/100)',
+            color: '#00e639'
+          });
+          linksList.push({ source: firstKey, target: binanceKey, label: '0.00 ETH' });
+          relationshipsList.push({
+            source: 'Primary',
+            target: 'Binance',
+            amount: '0.00 ETH',
+            strength: 'Low'
+          });
+        }
+
+        // Set dynamic flow data
+        setFlowData([
+          { name: 'P2P Nodes', Inflow: Math.round(p2pInflow) || 12000, Outflow: Math.round(p2pOutflow) || 8500 },
+          { name: 'Exchanges', Inflow: Math.round(exchangesInflow) || 45000, Outflow: Math.round(exchangesOutflow) || 68000 },
+          { name: 'DeFi Pools', Inflow: Math.round(defiInflow) || 24000, Outflow: Math.round(defiOutflow) || 18500 },
+          { name: 'Mixers', Inflow: Math.round(mixersInflow) || 0, Outflow: Math.round(mixersOutflow) || 0 }
+        ]);
+
+        setNodes(Array.from(nodeMap.values()));
+        setLinks(linksList);
+        setRelationships(relationshipsList);
       } catch (err) {
-        console.error("Failed to load whale transactions in dashboard", err);
+        console.error("Failed to load blockchain relationship graph data", err);
       } finally {
         setLoading(false);
       }
     };
-    fetchWhaleAlerts();
+
+    fetchData();
   }, []);
 
-  // Relationship clusters nodes & links
-  const nodes = [
-    { id: '1', label: 'Primary Node (0x82f...F2e)', x: 150, y: 220, details: 'User watch wallet node', volume: '145.5 ETH', risk: 'Low (12/100)', color: '#00f5ff' },
-    { id: '2', label: 'Binance Hot Wallet', x: 420, y: 100, details: 'Centralized Exchange hot address', volume: '42,500 ETH', risk: 'Low (5/100)', color: '#00e639' },
-    { id: '3', label: 'Uniswap V3 Pool', x: 480, y: 300, details: 'Decentralized swapping liquid pool', volume: '8,400 ETH', risk: 'Medium (25/100)', color: '#ffcc00' },
-    { id: '4', label: 'Tornado Cash (Mixer)', x: 780, y: 240, details: 'Non-custodial privacy protocol contract', volume: '142,000 ETH', risk: 'Critical (98/100)', color: '#ff3366' },
-    { id: '5', label: '0x82f...a1e (Whale Node)', x: 740, y: 80, details: 'Whale address tracker', volume: '10,200 ETH', risk: 'Medium (42/100)', color: '#ffcc00' }
-  ];
+  // Connect Socket.io client to listen for real-time whale alerts
+  useEffect(() => {
+    const socket = io('http://localhost:5000');
 
-  const links = [
-    { source: '1', target: '2', label: '45.2 ETH' },
-    { source: '1', target: '3', label: '12.8 ETH' },
-    { source: '1', target: '5', label: '102.5 ETH' },
-    { source: '5', target: '4', label: '1,500 ETH' },
-    { source: '3', target: '4', label: '420 ETH' }
-  ];
+    socket.on('connect', () => {
+      console.log("Blockchain Intel Whale Alerts WebSocket link active.");
+    });
 
-  const relationships = [
-    { source: 'Primary Node', target: 'Binance Hot Wallet', amount: '45.2 ETH', strength: 'Strong' },
-    { source: 'Primary Node', target: 'Uniswap V3 Pool', amount: '12.8 ETH', strength: 'Medium' },
-    { source: 'Primary Node', target: '0x82f...a1e (Whale)', amount: '102.5 ETH', strength: 'Strong' },
-    { source: '0x82f...a1e (Whale)', target: 'Coinbase Deposit', amount: '500.0 ETH', strength: 'Critical' },
-    { source: 'Uniswap V3 Pool', target: 'Tornado Cash (Mixer)', amount: '1500.0 ETH', strength: 'High Risk' }
-  ];
+    socket.on('whale_alert', (newAlert) => {
+      setWhaleAlerts((prev) => [newAlert, ...prev]);
+    });
 
-  // Flow data for chart
-  const flowData = [
-    { name: 'P2P Nodes', Inflow: 250000, Outflow: 180000 },
-    { name: 'Exchanges', Inflow: 1200000, Outflow: 1540000 },
-    { name: 'DeFi Pools', Inflow: 850000, Outflow: 920000 },
-    { name: 'Mixers', Inflow: 20000, Outflow: 650000 }
-  ];
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+
+  const zoomIn = () => setScale(prev => Math.min(prev + 0.15, 2.5));
+  const zoomOut = () => setScale(prev => Math.max(prev - 0.15, 0.5));
+  const resetZoom = () => { setScale(1.0); setPan({ x: 0, y: 0 }); };
+
+  const findNode = (id) => nodes.find(n => n.id === id);
 
   // Drag interaction handlers
   const handleMouseDown = (e) => {
@@ -80,14 +251,8 @@ export default function BlockchainIntelligence() {
     setIsDragging(false);
   };
 
-  const zoomIn = () => setScale(prev => Math.min(prev + 0.15, 2.5));
-  const zoomOut = () => setScale(prev => Math.max(prev - 0.15, 0.5));
-  const resetZoom = () => { setScale(1.0); setPan({ x: 0, y: 0 }); };
-
-  const findNode = (id) => nodes.find(n => n.id === id);
-
   return (
-    <div className="flex-1 overflow-y-auto p-gutter space-y-lg pt-24 pl-72 pr-8 text-on-surface">
+    <div className="w-full p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       {/* Page Header */}
       <div>
         <h1 className="font-display-lg text-2xl font-bold text-primary-container tracking-wider drop-shadow-[0_0_8px_rgba(0,245,255,0.3)]">
@@ -102,7 +267,7 @@ export default function BlockchainIntelligence() {
       <div className="glass-card glass-panel rounded-xl p-lg border border-white/5 space-y-md w-full relative">
         <div className="flex items-center justify-between border-b border-outline-variant/15 pb-xs">
           <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider">Node Relationship Cluster</h3>
-          
+
           <div className="flex gap-xs bg-surface-container-low/50 p-xs rounded border border-outline-variant/10">
             <button onClick={zoomIn} className="material-symbols-outlined text-[16px] text-primary-container hover:text-on-surface p-xs focus:outline-none">zoom_in</button>
             <button onClick={zoomOut} className="material-symbols-outlined text-[16px] text-primary-container hover:text-on-surface p-xs focus:outline-none">zoom_out</button>
@@ -110,7 +275,7 @@ export default function BlockchainIntelligence() {
           </div>
         </div>
 
-        <div 
+        <div
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
@@ -124,7 +289,7 @@ export default function BlockchainIntelligence() {
             ))}
           </div>
 
-          <svg className="w-full h-full select-none pointer-events-none">
+          <svg className="w-full h-full select-none">
             <g transform={`translate(${pan.x}, ${pan.y}) scale(${scale})`}>
               {/* Lines */}
               {links.map((link, idx) => {
@@ -141,7 +306,7 @@ export default function BlockchainIntelligence() {
 
               {/* Node points */}
               {nodes.map(node => (
-                <g 
+                <g
                   key={node.id}
                   transform={`translate(${node.x}, ${node.y})`}
                   onMouseEnter={() => setHoveredNode(node)}
@@ -199,7 +364,7 @@ export default function BlockchainIntelligence() {
         {/* Fund Flow Charts */}
         <div className="glass-card glass-panel rounded-xl p-lg border border-white/5 space-y-md flex flex-col justify-between">
           <h3 className="font-headline-lg text-sm text-primary-container uppercase tracking-wider">Fund Flow Volume (USD)</h3>
-          
+
           <div className="h-64 mt-xs">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={flowData}>
@@ -237,9 +402,8 @@ export default function BlockchainIntelligence() {
                   <tr key={alert.id} className="hover:bg-surface-variant/20 transition-all">
                     <td className="py-sm font-bold text-primary-container">{alert.coin}</td>
                     <td className="py-sm">
-                      <span className={`px-sm py-0.5 rounded text-[10px] uppercase font-bold ${
-                        alert.type.includes('Inflow') ? 'bg-error/15 text-error border border-error/30' : 'bg-success/15 text-success border border-success/30'
-                      }`}>
+                      <span className={`px-sm py-0.5 rounded text-[10px] uppercase font-bold ${alert.type.includes('Inflow') ? 'bg-error/15 text-error border border-error/30' : 'bg-success/15 text-success border border-success/30'
+                        }`}>
                         {alert.type}
                       </span>
                     </td>

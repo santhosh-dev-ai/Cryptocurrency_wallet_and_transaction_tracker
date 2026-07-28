@@ -30,6 +30,7 @@ import AIMarketIntelligence from './pages/AIMarketIntelligence';
 import WalletRiskScanner from './pages/WalletRiskScanner';
 import BlockchainIntelligence from './pages/BlockchainIntelligence';
 import WhaleAlerts from './pages/WhaleAlerts';
+import DiagnosticsPage from './pages/DiagnosticsPage';
 
 
 
@@ -197,6 +198,11 @@ export default function App() {
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
+        <Route path="/diagnostics" element={
+          <ProtectedRoute>
+            <DiagnosticsPage />
+          </ProtectedRoute>
+        } />
 
         {/* Protected Dashboard core portals */}
         <Route

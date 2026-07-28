@@ -10,7 +10,7 @@ import API from '../services/api';
 export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
   const dispatch = useDispatch();
   useSocket(); // Trigger WebSockets live sync hook
-  
+
   const { user } = useSelector((state) => state.auth);
   const { wallets, transactions, loading } = useSelector((state) => state.wallet);
   const { prices, loading: pricesLoading } = useSelector((state) => state.market);
@@ -76,12 +76,12 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
       const seed = computedWorth > 0 ? computedWorth : (tab === '1D' ? 1245000 : tab === '1W' ? 1210000 : 1120000);
       const data = [];
       const now = new Date();
-      
+
       // Step time representation (historical offsets)
       // 1D: 2 minutes steps, 1W: 12 hours steps, 1M: 2 days steps
       const stepMs = tab === '1D' ? 2 * 60 * 1000 : tab === '1W' ? 12 * 60 * 60 * 1000 : 2 * 24 * 60 * 60 * 1000;
       const drift = seed * (tab === '1D' ? 0.001 : tab === '1W' ? 0.003 : 0.006) || (tab === '1D' ? 1200 : tab === '1W' ? 2800 : 6500);
-      
+
       let currentVal = seed;
       for (let i = 14; i >= 0; i--) {
         const historicalTime = new Date(now.getTime() - i * stepMs);
@@ -93,11 +93,11 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
         } else {
           timeStr = `${(historicalTime.getMonth() + 1)}/${historicalTime.getDate()}`;
         }
-        
+
         // Add pseudo random walk backwards
         const delta = (Math.random() - 0.48) * drift;
         currentVal = Math.max(0, Math.round(currentVal + delta));
-        
+
         data.push({ value: currentVal, time: timeStr });
       }
       return data;
@@ -117,11 +117,11 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
         if (prevData.length === 0) return prevData;
         const lastItem = prevData[prevData.length - 1];
         const lastVal = lastItem.value;
-        
+
         // Volatility drift factor
         const delta = (Math.random() - 0.47) * driftMax; // positive biased random walk
         const newVal = Math.max(0, Math.round(lastVal + delta));
-        
+
         const now = new Date();
         let timeStr = "";
         if (activeChartTab === '1D') {
@@ -131,19 +131,19 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
         } else {
           timeStr = `${(now.getMonth() + 1)}/${now.getDate()}`;
         }
-        
+
         const newData = [...prevData, { value: newVal, time: timeStr }];
-        
+
         // Maintain sliding window size of 15 entries
         if (newData.length > 15) {
           newData.shift();
         }
-        
+
         setLiveWorth(newVal);
         return newData;
       });
     }, intervalMs);
-    
+
     return () => clearInterval(interval);
   }, [activeChartTab, computedWorth]);
 
@@ -168,23 +168,23 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
   const totalDisplayWorth = wallets.length > 0 ? computedWorth : 0;
 
   return (
-    <div className="max-w-[1440px] mx-auto p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out]">
-      
+    <div className="w-full p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out]">
+
       {/* LEFT CANVAS COLUMN: Portfolio Growth, Charts, Actions */}
       <div className="col-span-12 lg:col-span-8 space-y-lg">
-        
+
         {/* Net Worth Glass Panel Card */}
         <section className="glass-panel pulse-3d rounded-xl py-lg px-xl relative overflow-hidden flex flex-col items-center justify-center text-center">
           <div className="absolute inset-0 bg-gradient-to-br from-primary-container/5 to-transparent pointer-events-none"></div>
-          
+
           <div className="font-label-mono text-label-mono text-primary-container uppercase tracking-widest text-[10px] mb-xs">
             TOTAL NET WORTH PROTOCOL
           </div>
-          
+
           <div className="font-display-lg text-4xl md:text-5xl font-bold text-primary tracking-tighter drop-shadow-[0_0_12px_rgba(0,245,255,0.4)] font-label-mono">
             ${totalDisplayWorth.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          
+
           <div className="flex items-center gap-xs mt-xs font-label-mono text-[11px] text-secondary-fixed-dim bg-secondary-fixed-dim/10 px-md py-xs rounded-full border border-secondary-fixed-dim/20">
             <span className="material-symbols-outlined text-sm">trending_up</span>
             <span>+12.4% TODAY (24H)</span>
@@ -220,14 +220,14 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
 
           {/* Quick interactive action overlays */}
           <div className="flex gap-md mt-md z-10">
-            <button 
+            <button
               onClick={onOpenSendModal}
               className="bg-primary-container text-surface-dim font-label-mono text-[11px] font-bold py-md px-lg rounded hover:shadow-[0_0_15px_rgba(0,245,255,0.4)] active:scale-95 transition-all flex items-center gap-xs uppercase"
             >
               <span className="material-symbols-outlined text-base">send</span>
               Send crypto
             </button>
-            <button 
+            <button
               onClick={onOpenReceiveModal}
               className="border border-primary-container/30 hover:bg-primary-container/10 text-primary-container font-label-mono text-[11px] font-bold py-md px-lg rounded active:scale-95 transition-all flex items-center gap-xs uppercase"
             >
@@ -246,11 +246,10 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
                 <button
                   key={tab}
                   onClick={() => setActiveChartTab(tab)}
-                  className={`px-sm py-[2px] rounded font-label-mono text-[10px] transition-all uppercase ${
-                    activeChartTab === tab 
-                      ? 'bg-primary-container text-surface-dim font-bold'
-                      : 'bg-surface-container-high text-on-surface-variant hover:bg-primary-container/20'
-                  }`}
+                  className={`px-sm py-[2px] rounded font-label-mono text-[10px] transition-all uppercase ${activeChartTab === tab
+                    ? 'bg-primary-container text-surface-dim font-bold'
+                    : 'bg-surface-container-high text-on-surface-variant hover:bg-primary-container/20'
+                    }`}
                 >
                   {tab}
                 </button>
@@ -269,41 +268,41 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="#3a494a" strokeDasharray="3 3" opacity={0.15} />
-                <XAxis 
-                  dataKey="label" 
-                  stroke="#849495" 
-                  tickLine={false} 
+                <XAxis
+                  dataKey="label"
+                  stroke="#849495"
+                  tickLine={false}
                   axisLine={false}
-                  tick={{ fill: '#849495', fontSize: 9, fontFamily: 'JetBrains Mono' }} 
-                  label={{ 
-                    value: activeChartTab === '1D' 
-                      ? 'Time Intervals (2s)' 
-                      : activeChartTab === '1W' 
-                        ? 'Weekly Horizon (12h steps)' 
-                        : 'Monthly Horizon (2d steps)', 
-                    position: 'insideBottom', 
-                    offset: -12, 
-                    fill: '#849495', 
-                    style: { fontFamily: 'JetBrains Mono', fontSize: 10 } 
+                  tick={{ fill: '#849495', fontSize: 9, fontFamily: 'JetBrains Mono' }}
+                  label={{
+                    value: activeChartTab === '1D'
+                      ? 'Time Intervals (2s)'
+                      : activeChartTab === '1W'
+                        ? 'Weekly Horizon (12h steps)'
+                        : 'Monthly Horizon (2d steps)',
+                    position: 'insideBottom',
+                    offset: -12,
+                    fill: '#849495',
+                    style: { fontFamily: 'JetBrains Mono', fontSize: 10 }
                   }}
                 />
-                <YAxis 
-                  stroke="#849495" 
-                  tickLine={false} 
+                <YAxis
+                  stroke="#849495"
+                  tickLine={false}
                   axisLine={false}
                   tick={{ fill: '#849495', fontSize: 9, fontFamily: 'JetBrains Mono' }}
                   tickFormatter={(val) => `$${val.toLocaleString()}`}
                   domain={['auto', 'auto']}
-                  label={{ 
-                    value: 'Net Worth (USD)', 
-                    angle: -90, 
-                    position: 'insideLeft', 
+                  label={{
+                    value: 'Net Worth (USD)',
+                    angle: -90,
+                    position: 'insideLeft',
                     offset: -20,
-                    fill: '#849495', 
-                    style: { textAnchor: 'middle', fontFamily: 'JetBrains Mono', fontSize: 10 } 
+                    fill: '#849495',
+                    style: { textAnchor: 'middle', fontFamily: 'JetBrains Mono', fontSize: 10 }
                   }}
                 />
-                <Tooltip 
+                <Tooltip
                   contentStyle={{
                     backgroundColor: '#1c1b1b',
                     borderColor: 'rgba(0, 245, 255, 0.25)',
@@ -314,13 +313,13 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
                   }}
                   formatter={(value, name, props) => [`$${value.toLocaleString()}`, `Worth (at ${props.payload.time})`]}
                 />
-                <Area 
-                  type="monotone" 
-                  dataKey="value" 
-                  stroke="#00f5ff" 
-                  strokeWidth={2.5} 
-                  fillOpacity={1} 
-                  fill="url(#neonGlowGrad)" 
+                <Area
+                  type="monotone"
+                  dataKey="value"
+                  stroke="#00f5ff"
+                  strokeWidth={2.5}
+                  fillOpacity={1}
+                  fill="url(#neonGlowGrad)"
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -336,16 +335,15 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
             ) : (
               transactions.map((tx) => {
                 const isIncoming = wallets.some(w => w.address.toLowerCase() === tx.receiver.toLowerCase());
-                
+
                 return (
-                  <div 
+                  <div
                     key={tx._id}
                     className="flex items-center justify-between p-md bg-surface-container-highest/10 hover:bg-surface-variant/20 rounded-lg transition-all border-b border-outline-variant/5"
                   >
                     <div className="flex items-center gap-md">
-                      <div className={`h-10 w-10 rounded flex items-center justify-center ${
-                        isIncoming ? 'bg-secondary-container/10 text-secondary-fixed' : 'bg-error-container/10 text-error'
-                      }`}>
+                      <div className={`h-10 w-10 rounded flex items-center justify-center ${isIncoming ? 'bg-secondary-container/10 text-secondary-fixed' : 'bg-error-container/10 text-error'
+                        }`}>
                         <span className="material-symbols-outlined text-lg">
                           {isIncoming ? 'call_received' : 'call_made'}
                         </span>
@@ -378,7 +376,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
 
       {/* RIGHT CANVAS COLUMN: Live Assets, Network, Stakings */}
       <div className="col-span-12 lg:col-span-4 space-y-lg">
-        
+
         {/* Compact AI Portfolio Advisor Card */}
         {aiData && (
           <section className="glass-panel rounded-xl p-lg space-y-md border border-primary-container/20 shadow-[0_0_15px_rgba(0,245,255,0.1)]">
@@ -389,7 +387,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
               </h3>
               <span className="font-label-mono text-[9px] text-secondary-fixed bg-secondary-fixed/5 px-sm py-[2px] rounded border border-secondary-fixed/30 uppercase tracking-widest font-bold">AEGIS</span>
             </div>
-            
+
             <div className="grid grid-cols-3 gap-xs text-center font-label-mono text-xs">
               <div className="bg-surface-container-low/40 p-xs rounded border border-outline-variant/10">
                 <span className="text-[8px] text-on-surface-variant uppercase">Health</span>
@@ -427,7 +425,7 @@ export default function Dashboard({ onOpenSendModal, onOpenReceiveModal }) {
           </div>
 
           <LiveAssetsList prices={prices} loading={pricesLoading} />
-          
+
           {/* Network Health indexes */}
           <div className="mt-xl pt-lg border-t border-outline-variant/20">
             <div className="grid grid-cols-2 gap-md font-label-mono">

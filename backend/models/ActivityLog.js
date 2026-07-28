@@ -18,11 +18,11 @@ const ActivityLogSchema = new mongoose.Schema({
   userAgent: {
     type: String,
     default: 'unknown'
-  },
-  timestamp: {
-    type: Date,
-    default: Date.now
   }
+}, {
+  timestamps: true
 });
+
+ActivityLogSchema.index({ userId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('ActivityLog', ActivityLogSchema);

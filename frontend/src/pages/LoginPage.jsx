@@ -13,6 +13,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [step, setStep] = useState(1); // 1: Credentials, 2: 2FA, 3: Biometrics
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [qrCode, setQrCode] = useState('');
+  const [mfaSecret, setMfaSecret] = useState('');
 
   // 2FA inputs
   const [mfaCode, setMfaCode] = useState(['', '', '', '', '', '']);
@@ -32,6 +35,12 @@ export default function LoginPage() {
     }
   }, [token, mfaRequired, navigate, step]);
 
+  useEffect(() => {
+    if (mfaRequired && tempToken && step !== 2) {
+      setStep(2);
+    }
+  }, [mfaRequired, tempToken, step]);
+
   // Handle credentials check
   const handleCredentialsSubmit = async (e) => {
     e.preventDefault();
@@ -40,6 +49,13 @@ export default function LoginPage() {
     try {
       const res = await dispatch(loginUser({ email, password, rememberMe })).unwrap();
       if (res.mfaRequired) {
+        if (res.setupRequired) {
+          setSetupRequired(true);
+          setQrCode(res.qrCode);
+          setMfaSecret(res.secret);
+        } else {
+          setSetupRequired(false);
+        }
         setStep(2);
       } else {
         // Transition straight to biometrics for premium feel
@@ -147,8 +163,24 @@ export default function LoginPage() {
         <div className="glass-card glass-panel rounded-xl p-xl flex flex-col gap-lg border-t-[1px] border-l-[1px] border-white/5 relative">
 
           {error && (
-            <div className="p-sm text-xs font-label-mono bg-error-container/10 border border-error/30 text-error rounded-lg">
-              {error}
+            <div className="p-sm text-xs font-label-mono bg-error-container/10 border border-error/30 text-error rounded-lg flex flex-col gap-xs">
+              <span>{error}</span>
+              {error.includes('verification') && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await API.post('/auth/resend-verification', { email });
+                      alert('Verification email has been resent successfully. Please check your backend console or email inbox.');
+                    } catch (err) {
+                      alert(err.response?.data?.message || err.message);
+                    }
+                  }}
+                  className="text-left text-primary-container hover:underline mt-xs font-bold font-label-mono"
+                >
+                  &gt; RESEND_VERIFICATION_LINK
+                </button>
+              )}
             </div>
           )}
 
@@ -225,6 +257,21 @@ export default function LoginPage() {
                 <h2 className="font-headline-lg text-lg text-on-surface uppercase tracking-wider">MFA REQUIRED</h2>
                 <p className="font-label-mono text-code-sm text-on-surface-variant/80">Enter the 6-digit terminal code</p>
               </div>
+
+              {setupRequired && qrCode && (
+                <div className="flex flex-col gap-md items-center py-xs border border-outline-variant/20 rounded-lg p-sm bg-surface-container-lowest/40">
+                  <p className="text-on-surface-variant text-[9px] leading-relaxed uppercase">
+                    Scan this QR code with Google Authenticator or enter the secret token:
+                  </p>
+                  <div className="bg-white p-xs rounded border border-outline">
+                    <img alt="2FA Setup QR Code" className="h-32 w-32 object-contain" src={qrCode} />
+                  </div>
+                  <div className="w-full text-center">
+                    <span className="text-[8px] text-outline uppercase tracking-wider block">Secret Key</span>
+                    <p className="font-bold text-primary-fixed-dim select-text mt-0.5 tracking-wider font-label-mono text-[10px]">{mfaSecret}</p>
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-between gap-sm py-md">
                 {mfaCode.map((digit, index) => (

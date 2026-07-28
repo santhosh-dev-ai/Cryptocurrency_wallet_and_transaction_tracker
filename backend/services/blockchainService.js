@@ -42,23 +42,17 @@ let localBlockHeight = 4920342;
  * Fetch wallet balance (Ether)
  */
 async function getBalance(address) {
+  const activeProvider = initProvider();
+  if (!activeProvider) {
+    throw new Error('Blockchain RPC provider is offline or unconfigured. Live balance is currently unavailable.');
+  }
   try {
-    const activeProvider = initProvider();
-    if (activeProvider) {
-      const balanceWei = await activeProvider.getBalance(address);
-      return parseFloat(ethers.formatEther(balanceWei));
-    }
+    const balanceWei = await activeProvider.getBalance(address);
+    return parseFloat(ethers.formatEther(balanceWei));
   } catch (error) {
-    console.warn(`Balance RPC error for ${address}. Returning mock wallet balance.`);
+    console.error(`RPC balance query failed for address ${address}:`, error);
+    throw new Error(`RPC connection error: Unable to retrieve balance for address ${address}. Details: ${error.message}`);
   }
-
-  // Fallback to simulated database
-  const addrLower = address.toLowerCase();
-  if (!SIMULATED_BALANCES.has(addrLower)) {
-    // Seed new addresses with a random test balance between 2.5 and 15 ETH
-    SIMULATED_BALANCES.set(addrLower, 10.452);
-  }
-  return SIMULATED_BALANCES.get(addrLower);
 }
 
 /**
@@ -104,7 +98,7 @@ async function sendTransaction(wallet, toAddress, amount, selectedFeeSpeed = 'st
 
   const parsedAmount = parseFloat(amount);
   const activeProvider = initProvider();
-  
+
   const gasEstimates = await estimateGas();
   const feeGwei = gasEstimates[selectedFeeSpeed] || gasEstimates.standard;
   const estimatedGasUsed = 21000;
@@ -117,7 +111,7 @@ async function sendTransaction(wallet, toAddress, amount, selectedFeeSpeed = 'st
         to: toAddress,
         value: ethers.parseEther(parsedAmount.toString())
       });
-      
+
       return {
         success: true,
         txHash: txResponse.hash,
@@ -205,12 +199,12 @@ function getWhaleTransactions(limit = 6) {
   const tokens = ['BTC', 'ETH', 'SOL', 'USDC'];
   const whales = [];
   const now = Date.now();
-  
+
   for (let i = 0; i < limit; i++) {
     const token = tokens[Math.floor(Math.random() * tokens.length)];
     let qty = 0;
     let valUSD = 0;
-    
+
     if (token === 'BTC') {
       qty = parseFloat((50 + Math.random() * 450).toFixed(2));
       valUSD = qty * 68000;
@@ -244,5 +238,6 @@ module.exports = {
   estimateGas,
   sendTransaction,
   getLatestBlocks,
-  getWhaleTransactions
+  getWhaleTransactions,
+  initProvider
 };

@@ -1,4 +1,4 @@
-const { GoogleGenAI } = require('@google/generative-ai');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 const Wallet = require('../models/Wallet');
 const Transaction = require('../models/Transaction');
 const coinGeckoService = require('../services/coinGeckoService');
@@ -86,15 +86,9 @@ exports.handleChat = async (req, res, next) => {
     };
 
     // Initialize Gemini API client using the correct class from @google/generative-ai
-    const { GoogleGenAI: GenAIClass } = require('@google/generative-ai');
-    let ai;
-    // Note: depending on the library version, GoogleGenAI or GoogleGenerativeAI is exported.
-    // E.g., const { GoogleGenerativeAI } = require("@google/generative-ai");
-    const sdk = require('@google/generative-ai');
-    const GenAI = sdk.GoogleGenerativeAI || sdk.GoogleGenAI;
-    ai = new GenAI(apiKey);
-    const model = ai.getGenerativeModel({
-      model: 'gemini-1.5-flash',
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({
+      model: 'gemini-2.5-flash',
       systemInstruction: SYSTEM_INSTRUCTION
     });
 

@@ -40,7 +40,7 @@ export default function WalletRiskScanner() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-gutter space-y-lg pt-24 pl-72 pr-8 text-on-surface">
+    <div className="w-full p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       {/* Header */}
       <div>
         <h1 className="font-display-lg text-2xl font-bold text-primary-container tracking-wider drop-shadow-[0_0_8px_rgba(0,245,255,0.3)]">

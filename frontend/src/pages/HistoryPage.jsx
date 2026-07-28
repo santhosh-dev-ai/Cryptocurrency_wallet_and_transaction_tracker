@@ -37,7 +37,7 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="max-w-[1440px] mx-auto p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
+    <div className="w-full p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       
       {/* Header */}
       <div className="pb-xs border-b border-outline-variant/15 flex flex-col md:flex-row justify-between items-start md:items-center gap-md">

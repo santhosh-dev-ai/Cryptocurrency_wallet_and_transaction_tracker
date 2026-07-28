@@ -26,6 +26,13 @@ router.post('/reset-password/:token', authController.resetPassword);
 router.post('/reset-password-otp', authController.resetPasswordOtp);
 router.post('/logout', authController.logout);
 
+// Email verification & onboarding wallet routes
+router.get('/verify-email/:token', authController.verifyEmail);
+router.post('/resend-verification', authController.resendVerification);
+router.get('/generate-mnemonic', authController.generateMnemonic);
+router.post('/check-mnemonic', authController.checkMnemonic);
+router.post('/restore-wallet', authController.restoreWallet);
+
 // Protected account action routes
 router.get('/profile', protect, authController.getProfile);
 router.post('/setup-2fa', protect, authController.setup2FA);
@@ -33,5 +40,8 @@ router.post('/activate-2fa', protect, authController.activate2FA);
 router.post('/disable-2fa', protect, authController.disable2FA);
 router.post('/change-password', protect, authController.changePassword);
 router.get('/logs', protect, authController.getActivityLogs);
+
+// Dev diagnostics route (Requires authentication and must check development environment)
+router.get('/diagnostics', protect, authController.getDiagnostics);
 
 module.exports = router;

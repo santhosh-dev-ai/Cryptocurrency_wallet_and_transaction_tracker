@@ -42,14 +42,24 @@ newsService.startNewsScheduler();
 const whaleService = require('./services/whaleService');
 whaleService.startWhaleScheduler();
 
+const { noSqlInjectionPrevent, xssPrevent } = require('./middleware/security');
+
 // Security Headers
 app.use(helmet({
   contentSecurityPolicy: false // Disable in development to allow dynamic CDN loading
 }));
 
 // CORS Configuration (Updated to support credentialed HTTP-only cookies)
+const allowedOrigins = process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : ['http://localhost:3000', 'http://localhost:5173'];
 app.use(cors({
-  origin: true, // Echoes the request origin, allowing CORS with credentials
+  origin: (origin, callback) => {
+    // Allow requests with no origin (like mobile apps or curl) or if origin is allowed
+    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Cookie']
@@ -68,10 +78,27 @@ const apiLimiter = rateLimit({
 });
 app.use('/api/', apiLimiter);
 
+// Strict rate limit for auth endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100, // Safe limit for dev testing/verification cycles
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many authentication attempts from this node. Rate limit triggered.'
+  }
+});
+app.use('/api/auth/', authLimiter);
+
 // Body Parser & Cookie Parser
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+// Apply NoSQL and XSS preventions
+app.use(noSqlInjectionPrevent);
+app.use(xssPrevent);
 
 // Map API Routes
 app.use('/api/auth', authRoutes);

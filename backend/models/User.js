@@ -6,7 +6,13 @@ const UserSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Please provide a name'],
     trim: true,
-    maxlength: [50, 'Name cannot exceed 50 characters']
+    maxlength: [50, 'Name cannot exceed 50 characters'],
+    validate: {
+      validator: function(v) {
+        return /^[a-zA-Z0-9 _-]+$/.test(v);
+      },
+      message: 'Name can only contain alphanumeric characters, spaces, hyphens, and underscores'
+    }
   },
   email: {
     type: String,
@@ -75,6 +81,8 @@ const UserSchema = new mongoose.Schema({
   lastLogin: {
     type: Date
   }
+}, {
+  timestamps: true
 });
 
 // Hash password before saving

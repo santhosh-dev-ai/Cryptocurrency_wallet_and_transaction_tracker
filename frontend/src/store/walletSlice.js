@@ -138,12 +138,19 @@ const walletSlice = createSlice({
       .addCase(fetchWallets.fulfilled, (state, action) => {
         state.loading = false;
         state.wallets = action.payload;
-        if (action.payload.length > 0 && !state.activeWallet) {
-          state.activeWallet = action.payload[0]; // Select primary as active default
+        // Make sure the primary wallet (isDefault: true) is sorted first or selected by default
+        const sortedWallets = [...action.payload].sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0));
+        state.wallets = sortedWallets;
+
+        if (sortedWallets.length > 0 && !state.activeWallet) {
+          state.activeWallet = sortedWallets.find(w => w.isDefault) || sortedWallets[0];
         } else if (state.activeWallet) {
-          // Keep activeWallet synced
-          const updated = action.payload.find(w => w.id === state.activeWallet.id);
-          if (updated) state.activeWallet = updated;
+          const updated = sortedWallets.find(w => w.id === state.activeWallet.id);
+          if (updated) {
+            state.activeWallet = updated;
+          } else {
+            state.activeWallet = sortedWallets.find(w => w.isDefault) || sortedWallets[0] || null;
+          }
         }
       })
       .addCase(fetchWallets.rejected, (state, action) => {

@@ -102,11 +102,11 @@ export default function AnalyticsPage() {
     const data = [];
     const now = Date.now();
     const stepMs = (days * 24 * 60 * 60 * 1000) / pointsCount;
-    
+
     // Simulate volatility parameter based on asset rank
     const isStable = coinId.includes('usd') || coinId.includes('tether');
     const volatilityFactor = isStable ? 0.0005 : coinId === 'bitcoin' ? 0.007 : coinId === 'ethereum' ? 0.012 : 0.025;
-    
+
     let priceWalk = currentPrice;
     for (let i = pointsCount - 1; i >= 0; i--) {
       const timestamp = now - (pointsCount - 1 - i) * stepMs;
@@ -125,7 +125,7 @@ export default function AnalyticsPage() {
   // Get historical data for the chart
   const apiHistoryData = history[activeAssetId];
   const rawHistoryData = (apiHistoryData && apiHistoryData.length > 0)
-    ? apiHistoryData 
+    ? apiHistoryData
     : getMockHistoryData(activeAssetId, activeAsset.current_price, activeAsset.price_change_percentage_24h, timeframe);
 
   const chartData = rawHistoryData.map((pt, index) => {
@@ -170,17 +170,17 @@ export default function AnalyticsPage() {
   );
 
   return (
-    <div className="max-w-[1440px] mx-auto p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
-      
+    <div className="w-full p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
+
       {/* LEFT COLUMN: Price Chart and Telemetry Statistics (8 of 12 columns) */}
       <div className="col-span-12 lg:col-span-8 space-y-lg">
-        
+
         {/* Active Asset Info Bar */}
         <section className="glass-panel rounded-xl p-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-md">
           <div className="flex items-center gap-md">
-            <img 
-              alt={activeAsset.name} 
-              className="h-10 w-10 rounded-full bg-surface-container-high/50 p-1 object-contain border border-primary-container/20 shadow-[0_0_10px_rgba(0,245,255,0.15)]" 
+            <img
+              alt={activeAsset.name}
+              className="h-10 w-10 rounded-full bg-surface-container-high/50 p-1 object-contain border border-primary-container/20 shadow-[0_0_10px_rgba(0,245,255,0.15)]"
               src={COIN_LOGOS[activeAsset.id] || activeAsset.image}
               onError={(e) => {
                 e.target.onerror = null;
@@ -201,9 +201,8 @@ export default function AnalyticsPage() {
             <div className="text-xl font-bold text-primary-fixed-dim">
               ${activeAsset.current_price?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
             </div>
-            <div className={`flex items-center justify-end gap-xs font-bold text-[10px] mt-1 ${
-              activeAsset.price_change_percentage_24h >= 0 ? 'text-secondary-fixed-dim' : 'text-tertiary-fixed-dim'
-            }`}>
+            <div className={`flex items-center justify-end gap-xs font-bold text-[10px] mt-1 ${activeAsset.price_change_percentage_24h >= 0 ? 'text-secondary-fixed-dim' : 'text-tertiary-fixed-dim'
+              }`}>
               <span>{activeAsset.price_change_percentage_24h >= 0 ? '▲' : '▼'} {Math.abs(activeAsset.price_change_percentage_24h || 0).toFixed(2)}% (24H)</span>
             </div>
           </div>
@@ -213,7 +212,7 @@ export default function AnalyticsPage() {
         <section className="glass-panel rounded-xl p-lg space-y-md">
           <div className="flex justify-between items-center border-b border-outline-variant/10 pb-sm">
             <h3 className="font-headline-lg text-xs text-primary-container uppercase tracking-wider">Historical Price Telemetry</h3>
-            
+
             {/* Timeframe selector */}
             <div className="flex gap-sm">
               {[
@@ -225,11 +224,10 @@ export default function AnalyticsPage() {
                 <button
                   key={tf.label}
                   onClick={() => setTimeframe(tf.value)}
-                  className={`px-sm py-[2px] rounded font-label-mono text-[9px] transition-all uppercase ${
-                    timeframe === tf.value
-                      ? 'bg-primary-container text-surface-dim font-bold'
-                      : 'bg-surface-container-high text-on-surface-variant hover:bg-primary-container/20'
-                  }`}
+                  className={`px-sm py-[2px] rounded font-label-mono text-[9px] transition-all uppercase ${timeframe === tf.value
+                    ? 'bg-primary-container text-surface-dim font-bold'
+                    : 'bg-surface-container-high text-on-surface-variant hover:bg-primary-container/20'
+                    }`}
                 >
                   {tf.label}
                 </button>
@@ -258,22 +256,22 @@ export default function AnalyticsPage() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke="#3a494a" strokeDasharray="3 3" opacity={0.15} />
-                  <XAxis 
-                    dataKey="label" 
-                    stroke="#849495" 
-                    tickLine={false} 
+                  <XAxis
+                    dataKey="label"
+                    stroke="#849495"
+                    tickLine={false}
                     axisLine={false}
-                    tick={{ fill: '#849495', fontSize: 9, fontFamily: 'JetBrains Mono' }} 
+                    tick={{ fill: '#849495', fontSize: 9, fontFamily: 'JetBrains Mono' }}
                   />
-                  <YAxis 
-                    stroke="#849495" 
-                    tickLine={false} 
+                  <YAxis
+                    stroke="#849495"
+                    tickLine={false}
                     axisLine={false}
                     tick={{ fill: '#849495', fontSize: 9, fontFamily: 'JetBrains Mono' }}
                     tickFormatter={(val) => `$${val.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                     domain={['auto', 'auto']}
                   />
-                  <Tooltip 
+                  <Tooltip
                     contentStyle={{
                       backgroundColor: '#1c1b1b',
                       borderColor: 'rgba(0, 245, 255, 0.25)',
@@ -284,13 +282,13 @@ export default function AnalyticsPage() {
                     }}
                     formatter={(value, name, props) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`, `Price (at ${props.payload.time})`]}
                   />
-                  <Area 
-                    type="monotone" 
-                    dataKey="value" 
-                    stroke="#00f5ff" 
-                    strokeWidth={2} 
-                    fillOpacity={1} 
-                    fill="url(#glowGrad)" 
+                  <Area
+                    type="monotone"
+                    dataKey="value"
+                    stroke="#00f5ff"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#glowGrad)"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -366,7 +364,7 @@ export default function AnalyticsPage() {
 
       {/* RIGHT COLUMN: Searchable Asset Index Panel (4 of 12 columns) */}
       <div className="col-span-12 lg:col-span-4 space-y-lg">
-        
+
         {/* Searchable Ticker Panel */}
         <section className="glass-panel rounded-xl p-lg flex flex-col h-[740px] sticky top-24">
           <div className="flex justify-between items-center mb-md pb-xs border-b border-outline-variant/10">
@@ -404,17 +402,16 @@ export default function AnalyticsPage() {
                   <div
                     key={coin.id}
                     onClick={() => setActiveAssetId(coin.id)}
-                    className={`p-md rounded-lg border transition-all duration-300 flex items-center justify-between cursor-pointer ${
-                      isActive
-                        ? 'border-primary bg-primary-container/10 shadow-[0_0_12px_rgba(0,245,255,0.1)]'
-                        : 'border-outline-variant/15 hover:border-primary-container/40 hover:bg-surface-variant/5'
-                    }`}
+                    className={`p-md rounded-lg border transition-all duration-300 flex items-center justify-between cursor-pointer ${isActive
+                      ? 'border-primary bg-primary-container/10 shadow-[0_0_12px_rgba(0,245,255,0.1)]'
+                      : 'border-outline-variant/15 hover:border-primary-container/40 hover:bg-surface-variant/5'
+                      }`}
                   >
                     <div className="flex items-center gap-sm">
                       <div className="text-[10px] text-outline font-bold w-4">#{coin.market_cap_rank || 1}</div>
-                      <img 
-                        alt={coin.name} 
-                        className="h-6 w-6 rounded-full bg-surface-container-high/50 p-0.5 object-contain" 
+                      <img
+                        alt={coin.name}
+                        className="h-6 w-6 rounded-full bg-surface-container-high/50 p-0.5 object-contain"
                         src={COIN_LOGOS[coin.id] || coin.image}
                         onError={(e) => {
                           e.target.onerror = null;
@@ -431,9 +428,8 @@ export default function AnalyticsPage() {
                       <div className={`font-bold text-[11px] ${isActive ? 'text-primary' : 'text-on-surface'}`}>
                         ${coin.current_price?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                       </div>
-                      <div className={`text-[9px] font-bold mt-0.5 ${
-                        isUp ? 'text-secondary-fixed' : 'text-error'
-                      }`}>
+                      <div className={`text-[9px] font-bold mt-0.5 ${isUp ? 'text-secondary-fixed' : 'text-error'
+                        }`}>
                         {isUp ? '+' : ''}{coin.price_change_percentage_24h?.toFixed(2)}%
                       </div>
                     </div>

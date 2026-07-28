@@ -44,11 +44,11 @@ const TransactionSchema = new mongoose.Schema({
   payload: {
     type: String,
     default: '{}'
-  },
-  timestamp: {
-    type: Date,
-    default: Date.now
   }
+}, {
+  timestamps: true
 });
+
+TransactionSchema.index({ userId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Transaction', TransactionSchema);

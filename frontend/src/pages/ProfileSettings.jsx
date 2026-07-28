@@ -129,7 +129,7 @@ export default function ProfileSettings() {
   };
 
   return (
-    <div className="max-w-[1440px] mx-auto p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
+    <div className="w-full p-gutter grid grid-cols-12 gap-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       
       {/* LEFT COLUMN: Profile info & Security setups */}
       <div className="col-span-12 md:col-span-6 space-y-lg">

@@ -18,11 +18,11 @@ const NotificationSchema = new mongoose.Schema({
   isRead: {
     type: Boolean,
     default: false
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
   }
+}, {
+  timestamps: true
 });
+
+NotificationSchema.index({ userId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Notification', NotificationSchema);

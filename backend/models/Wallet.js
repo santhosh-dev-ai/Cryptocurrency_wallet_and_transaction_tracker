@@ -25,6 +25,26 @@ const WalletSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  publicKey: {
+    type: String,
+    required: true
+  },
+  recoveryFingerprint: {
+    type: String,
+    index: true
+  },
+  walletType: {
+    type: String,
+    required: true,
+    enum: ['generated', 'imported', 'watch-only'],
+    default: 'generated'
+  },
+  status: {
+    type: String,
+    required: true,
+    enum: ['active', 'inactive', 'disabled'],
+    default: 'inactive'
+  },
   balance: {
     type: Number,
     default: 0
@@ -42,11 +62,9 @@ const WalletSchema = new mongoose.Schema({
   isDefault: {
     type: Boolean,
     default: false
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
   }
+}, {
+  timestamps: true
 });
 
 // Ensure unique wallets per network per user

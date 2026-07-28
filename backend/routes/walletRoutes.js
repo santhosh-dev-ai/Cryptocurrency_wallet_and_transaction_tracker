@@ -13,5 +13,6 @@ router.post('/export', walletController.exportWallet);
 router.patch('/:id/rename', walletController.renameWallet);
 router.patch('/:id/default', walletController.setDefaultWallet);
 router.delete('/:id', walletController.deleteWallet);
+router.post('/:id/delete', walletController.deleteWallet);
 
 module.exports = router;

@@ -42,7 +42,7 @@ export default function WhaleAlerts() {
   }, []);
 
   return (
-    <div className="flex-1 overflow-y-auto p-gutter space-y-lg pt-24 pl-72 pr-8 text-on-surface">
+    <div className="w-full p-gutter space-y-lg animate-[scan_0.4s_ease-out] font-label-mono text-xs text-on-surface">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-outline-variant/20 pb-md">
         <div>

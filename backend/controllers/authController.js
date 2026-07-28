@@ -2,7 +2,11 @@ const jwt = require('jsonwebtoken');
 const speakeasy = require('speakeasy');
 const QRCode = require('qrcode');
 const crypto = require('crypto');
+const bcrypt = require('bcrypt');
+const { ethers, Mnemonic, HDNodeWallet } = require('ethers');
+
 const User = require('../models/User');
+const Wallet = require('../models/Wallet');
 const Session = require('../models/Session');
 const ActivityLog = require('../models/ActivityLog');
 const cryptoService = require('../services/cryptoService');
@@ -32,7 +36,7 @@ const parseUserAgent = (userAgentString) => {
     browser = 'Opera';
   }
 
-  // Device/OS detection
+  // Device/OS/Platform detection
   if (ua.includes('windows')) {
     device = 'Windows PC';
   } else if (ua.includes('macintosh') || ua.includes('mac os x')) {
@@ -49,12 +53,15 @@ const parseUserAgent = (userAgentString) => {
 };
 
 // Create a secure refresh session, save in database and return tokens
-const createSession = async (user, req, res) => {
+const createSession = async (user, req, res, rememberMe = false) => {
   const plainRefreshToken = crypto.randomBytes(40).toString('hex');
   const hashedRefreshToken = crypto.createHash('sha256').update(plainRefreshToken).digest('hex');
 
   const { browser, device } = parseUserAgent(req.headers['user-agent']);
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days duration
+  
+  // Set session expiration: 7 days if rememberMe, otherwise 1 day in DB (but cookie deletes on browser close)
+  const duration = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(Date.now() + duration);
 
   // Save the refresh session in MongoDB
   await Session.create({
@@ -65,13 +72,18 @@ const createSession = async (user, req, res) => {
     expiresAt
   });
 
-  // Store refresh token in secure HTTP-only cookie
-  res.cookie('refreshToken', plainRefreshToken, {
+  const cookieOptions = {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    maxAge: 7 * 24 * 60 * 60 * 1000
-  });
+    sameSite: 'strict'
+  };
+
+  if (rememberMe) {
+    cookieOptions.maxAge = duration;
+  }
+
+  // Store refresh token in secure cookie
+  res.cookie('refreshToken', plainRefreshToken, cookieOptions);
 
   // Short-lived Access Token (15 minutes)
   const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, { expiresIn: '15m' });
@@ -93,38 +105,402 @@ const logActivity = async (userId, action, req) => {
   }
 };
 
+// Password complexity validator
+const validatePasswordStrength = (password) => {
+  if (password.length < 8) return false;
+  const hasUppercase = /[A-Z]/.test(password);
+  const hasLowercase = /[a-z]/.test(password);
+  const hasDigit = /[0-9]/.test(password);
+  const hasSpecial = /[^A-Za-z0-9]/.test(password);
+  return hasUppercase && hasLowercase && hasDigit && hasSpecial;
+};
+
+// Username validator
+const validateUsername = (name) => {
+  return /^[a-zA-Z0-9 _-]+$/.test(name) && name.length >= 3 && name.length <= 50;
+};
+
 /**
- * Register fresh user node
+ * Generate Mnemonic Phrase (BIP39 standard)
+ */
+exports.generateMnemonic = async (req, res, next) => {
+  try {
+    const entropy = crypto.randomBytes(16); // 128 bits entropy = 12 words mnemonic
+    const phrase = Mnemonic.entropyToPhrase(entropy);
+    res.status(200).json({ success: true, mnemonic: phrase });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Register fresh user node with email verification and rollback safety
  */
 exports.register = async (req, res, next) => {
+  let createdUser = null;
+  let createdWallet = null;
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, mnemonic } = req.body;
+
+    if (!name || !email || !password || !mnemonic) {
+      return res.status(400).json({ success: false, message: 'All registration parameters are required.' });
+    }
+
+    if (!validateUsername(name)) {
+      return res.status(400).json({ success: false, message: 'Name can only contain alphanumeric characters, spaces, hyphens, and underscores (3-50 chars).' });
+    }
+
+    if (!validatePasswordStrength(password)) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters long and contain uppercase, lowercase, digit, and special characters.' });
+    }
+
+    // Validate mnemonic checksum
+    if (!Mnemonic.isValidMnemonic(mnemonic.trim())) {
+      return res.status(400).json({ success: false, message: 'Invalid BIP39 mnemonic recovery phrase checksum.' });
+    }
+
+    const emailLower = email.toLowerCase();
 
     // Check if user exists
-    const userExists = await User.findOne({ email });
+    const userExists = await User.findOne({ email: emailLower });
     if (userExists) {
       return res.status(400).json({ success: false, message: 'Email identifier is already registered.' });
     }
 
-    // Generate 12-word recovery mnemonic phrase
-    const { ethers } = require('ethers');
-    const bcrypt = require('bcrypt');
-    const recoveryMnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    // Derive wallet information to verify it's not a duplicate
+    const hdNode = HDNodeWallet.fromPhrase(mnemonic.trim());
+    const address = hdNode.address.toLowerCase();
+    const privateKey = hdNode.privateKey;
+    const publicKey = hdNode.publicKey;
+
+    // Create fingerprint of recovery phrase (SHA-256)
+    const recoveryFingerprint = crypto.createHash('sha256').update(mnemonic.trim().toLowerCase()).digest('hex');
+
+    // Reject duplicate wallet addresses or duplicate fingerprints
+    const walletExists = await Wallet.findOne({
+      $or: [
+        { address },
+        { recoveryFingerprint }
+      ]
+    });
+    if (walletExists) {
+      return res.status(400).json({ success: false, message: 'Wallet recovery phrase or derived address is already imported/registered.' });
+    }
+
+    const verificationToken = crypto.randomBytes(32).toString('hex');
     const salt = await bcrypt.genSalt(10);
-    const recoveryMnemonicHash = await bcrypt.hash(recoveryMnemonic, salt);
+    const recoveryMnemonicHash = await bcrypt.hash(mnemonic.trim().toLowerCase(), salt);
 
-    // Create user
-    const user = await User.create({ name, email, password, recoveryMnemonicHash });
-    await logActivity(user._id, 'ACCOUNT_CREATED', req);
+    // Generate 2FA TOTP secret immediately on signup
+    const secret = speakeasy.generateSecret({
+      name: `CryptoVault:${emailLower}`
+    });
+    const cryptoData = cryptoService.encrypt(secret.base32);
 
-    const { token, refreshToken } = await createSession(user, req, res);
+    // Create user (unverified, inactive 2FA but secret generated)
+    createdUser = await User.create({
+      name,
+      email: emailLower,
+      password,
+      recoveryMnemonicHash,
+      isEmailVerified: false,
+      emailVerificationToken: verificationToken,
+      twoFactorEnabled: false,
+      twoFactorSecretHex: cryptoData.encryptedString,
+      twoFactorIvHex: cryptoData.iv,
+      twoFactorAuthTagHex: cryptoData.authTag
+    });
+
+    // Encrypt private key using GCM
+    const encResult = cryptoService.encrypt(privateKey);
+
+    // Create wallet record (inactive status)
+    createdWallet = await Wallet.create({
+      userId: createdUser._id,
+      address,
+      encryptedPrivateKey: encResult.encryptedString,
+      iv: encResult.iv,
+      authTag: encResult.authTag,
+      publicKey,
+      recoveryFingerprint,
+      walletType: 'generated',
+      status: 'inactive',
+      isDefault: true,
+      label: 'My Primary Ledger'
+    });
+
+    // Dispatch verification email
+    const verificationLink = `${req.protocol}://${req.get('host')}/api/auth/verify-email/${verificationToken}`;
+    const emailHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Verify Your Email Node</title>
+</head>
+<body style="background-color: #0b0f12; color: #e5e2e1; font-family: sans-serif; padding: 20px;">
+  <div style="max-width: 500px; margin: 0 auto; background-color: #111518; border: 1px solid #1f272a; border-radius: 12px; padding: 30px;">
+    <h2 style="color: #00f5ff; border-bottom: 1px solid #1f272a; padding-bottom: 15px; text-align: center;">Verify Your CryptoVault Account</h2>
+    <p>Hello ${name},</p>
+    <p>Welcome to CryptoVault. Please verify your email identifier to activate your secure wallet infrastructure.</p>
+    <div style="text-align: center; margin: 30px 0;">
+      <a href="${verificationLink}" style="background-color: #00f5ff; color: #0b0f12; padding: 12px 24px; border-radius: 8px; font-weight: bold; text-decoration: none; display: inline-block;">Activate Account & Wallet</a>
+    </div>
+    <p style="font-size: 11px; color: #849495; text-align: center;">If you did not initiate this node setup, please ignore this transmission.</p>
+  </div>
+</body>
+</html>`;
+
+    try {
+      await emailService.sendEmail({
+        to: createdUser.email,
+        subject: 'CryptoVault • Verify Email Protocol',
+        html: emailHtml
+      });
+    } catch (emailErr) {
+      console.warn("\n========================================================");
+      console.warn("DEVELOPMENT MODE: Email sending failed or is not configured.");
+      console.warn("Use the following link to verify your account:");
+      console.warn(verificationLink);
+      console.warn("========================================================\n");
+      if (process.env.NODE_ENV === 'production') {
+        throw emailErr;
+      }
+    }
+
+    await logActivity(createdUser._id, 'ACCOUNT_REGISTERED_PENDING_VERIFICATION', req);
 
     res.status(201).json({
       success: true,
-      message: 'Node initialized successfully.',
+      message: 'Registration successful. Verification email dispatched to node endpoint.',
+      user: {
+        id: createdUser._id,
+        name: createdUser.name,
+        email: createdUser.email,
+        isEmailVerified: false
+      }
+    });
+  } catch (error) {
+    // Perform manual rollback to ensure database consistency
+    if (createdWallet) {
+      await Wallet.deleteOne({ _id: createdWallet._id }).catch(() => {});
+    }
+    if (createdUser) {
+      await User.deleteOne({ _id: createdUser._id }).catch(() => {});
+    }
+    next(error);
+  }
+};
+
+/**
+ * Verify Email and activate account/wallet
+ */
+exports.verifyEmail = async (req, res, next) => {
+  try {
+    const { token } = req.params;
+
+    if (!token) {
+      return res.status(400).json({ success: false, message: 'Verification token is required.' });
+    }
+
+    const user = await User.findOne({ emailVerificationToken: token });
+    if (!user) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired email verification token.' });
+    }
+
+    user.isEmailVerified = true;
+    user.emailVerificationToken = undefined;
+    await user.save();
+
+    // Activate all inactive wallets for the user
+    await Wallet.updateMany({ userId: user._id, status: 'inactive' }, { status: 'active' });
+
+    await logActivity(user._id, 'EMAIL_VERIFIED_SUCCESSFULLY', req);
+
+    // Render a premium success feedback page or redirect. Since it's an API, we send JSON.
+    res.send(`
+      <div style="background-color: #0b0f12; color: #e5e2e1; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center;">
+        <h1 style="color: #00f5ff;">✓ VERIFICATION PROTOCOL COMPLETE</h1>
+        <p style="color: #849495;">Your CryptoVault account has been activated. You may now login via the dashboard client.</p>
+        <a href="http://localhost:5173/login" style="margin-top: 20px; color: #00f5ff; text-decoration: none; border: 1px solid #00f5ff; padding: 10px 20px; border-radius: 5px;">Return to Portal Login</a>
+      </div>
+    `);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Resend Verification Email
+ */
+exports.resendVerification = async (req, res, next) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Email address is required.' });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'No registered user match found.' });
+    }
+
+    if (user.isEmailVerified) {
+      return res.status(400).json({ success: false, message: 'This node identifier is already verified.' });
+    }
+
+    const verificationToken = crypto.randomBytes(32).toString('hex');
+    user.emailVerificationToken = verificationToken;
+    await user.save();
+
+    const verificationLink = `${req.protocol}://${req.get('host')}/api/auth/verify-email/${verificationToken}`;
+    const emailHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Resend Email Verification</title>
+</head>
+<body style="background-color: #0b0f12; color: #e5e2e1; font-family: sans-serif; padding: 20px;">
+  <div style="max-width: 500px; margin: 0 auto; background-color: #111518; border: 1px solid #1f272a; border-radius: 12px; padding: 30px;">
+    <h2 style="color: #00f5ff; border-bottom: 1px solid #1f272a; padding-bottom: 15px; text-align: center;">Verify Your Account</h2>
+    <p>Hello,</p>
+    <p>Please click the link below to verify your email endpoint and activate your wallet node.</p>
+    <div style="text-align: center; margin: 30px 0;">
+      <a href="${verificationLink}" style="background-color: #00f5ff; color: #0b0f12; padding: 12px 24px; border-radius: 8px; font-weight: bold; text-decoration: none; display: inline-block;">Activate Account & Wallet</a>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    try {
+      await emailService.sendEmail({
+        to: user.email,
+        subject: 'CryptoVault • Resend Email Verification Protocol',
+        html: emailHtml
+      });
+    } catch (emailErr) {
+      console.warn("\n========================================================");
+      console.warn("DEVELOPMENT MODE: Resend verification email failed or is not configured.");
+      console.warn("Use the following link to verify your account:");
+      console.warn(verificationLink);
+      console.warn("========================================================\n");
+      if (process.env.NODE_ENV === 'production') {
+        throw emailErr;
+      }
+    }
+
+    res.status(200).json({ success: true, message: 'New verification email dispatched to node endpoint.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Check recovery phrase and return masked email if wallet/account exists
+ */
+exports.checkMnemonic = async (req, res, next) => {
+  try {
+    const { mnemonic } = req.body;
+
+    if (!mnemonic) {
+      return res.status(400).json({ success: false, message: 'Mnemonic recovery phrase is required.' });
+    }
+
+    const cleanMnemonic = mnemonic.trim();
+
+    if (!Mnemonic.isValidMnemonic(cleanMnemonic)) {
+      return res.status(400).json({ success: false, message: 'Invalid BIP39 mnemonic checksum or unsupported word count.' });
+    }
+
+    const hdNode = HDNodeWallet.fromPhrase(cleanMnemonic);
+    const address = hdNode.address.toLowerCase();
+
+    // Look up wallet in DB
+    const wallet = await Wallet.findOne({ address });
+    if (!wallet) {
+      return res.status(404).json({ success: false, message: 'No wallet found for this recovery phrase.' });
+    }
+
+    const user = await User.findById(wallet.userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'No linked user account found.' });
+    }
+
+    // Mask email
+    const emailParts = user.email.split('@');
+    const name = emailParts[0];
+    const domain = emailParts[1];
+    const maskedName = name.substring(0, 2) + '*'.repeat(Math.max(0, name.length - 2));
+    const maskedEmail = `${maskedName}@${domain}`;
+
+    res.status(200).json({
+      success: true,
+      exists: true,
+      maskedEmail,
+      twoFactorEnabled: user.twoFactorEnabled
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Restore wallet and log in user after credential check
+ */
+exports.restoreWallet = async (req, res, next) => {
+  try {
+    const { mnemonic, password } = req.body;
+
+    if (!mnemonic || !password) {
+      return res.status(400).json({ success: false, message: 'Mnemonic recovery phrase and password are required.' });
+    }
+
+    if (!Mnemonic.isValidMnemonic(mnemonic.trim())) {
+      return res.status(400).json({ success: false, message: 'Invalid mnemonic checksum.' });
+    }
+
+    const hdNode = HDNodeWallet.fromPhrase(mnemonic.trim());
+    const address = hdNode.address.toLowerCase();
+
+    const wallet = await Wallet.findOne({ address });
+    if (!wallet) {
+      return res.status(404).json({ success: false, message: 'No wallet matching this recovery phrase.' });
+    }
+
+    const user = await User.findById(wallet.userId).select('+password +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'No linked user account matches this wallet.' });
+    }
+
+    // Validate email verification status
+    if (!user.isEmailVerified) {
+      return res.status(401).json({ success: false, message: 'Email address unverified. Access Denied.' });
+    }
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: 'Invalid password credentials. Access Denied.' });
+    }
+
+    // Check 2FA
+    if (user.twoFactorEnabled) {
+      const tempToken = jwt.sign({ id: user._id, mfaPending: true }, JWT_SECRET, { expiresIn: '5m' });
+      return res.status(200).json({
+        success: true,
+        mfaRequired: true,
+        tempToken,
+        message: 'Google 2FA verification challenge required.'
+      });
+    }
+
+    const { token } = await createSession(user, req, res, false);
+
+    user.lastLogin = Date.now();
+    await user.save();
+    await logActivity(user._id, 'RESTORE_WALLET_LOGIN_SUCCESS', req);
+
+    res.status(200).json({
+      success: true,
       token,
-      refreshToken,
-      mnemonic: recoveryMnemonic, // RETURNED ONLY ONCE ON SIGNUP
       user: {
         id: user._id,
         name: user.name,
@@ -143,15 +519,20 @@ exports.register = async (req, res, next) => {
  */
 exports.login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, rememberMe } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ success: false, message: 'Identifier and Access Key are required.' });
     }
 
-    const user = await User.findOne({ email }).select('+password +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
+    const user = await User.findOne({ email: email.toLowerCase() }).select('+password +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
     if (!user) {
       return res.status(401).json({ success: false, message: 'Invalid credentials. Access Denied.' });
+    }
+
+    // Validate email verification status
+    if (!user.isEmailVerified) {
+      return res.status(401).json({ success: false, isUnverified: true, message: 'Email verification required before accessing the account.' });
     }
 
     const isMatch = await user.comparePassword(password);
@@ -162,18 +543,49 @@ exports.login = async (req, res, next) => {
 
     await logActivity(user._id, 'CREDENTIALS_VERIFIED', req);
 
-    // If 2FA is active, prompt step 2 verification with a short-lived temp token
-    if (user.twoFactorEnabled) {
-      const tempToken = jwt.sign({ id: user._id, mfaPending: true }, JWT_SECRET, { expiresIn: '5m' });
-      return res.status(200).json({
-        success: true,
-        mfaRequired: true,
-        tempToken,
-        message: 'Google 2FA credentials challenge required.'
-      });
+    // Enforce 2FA verification challenge or setup on login
+    if (user.twoFactorSecretHex) {
+      const secretBase32 = cryptoService.decrypt(
+        user.twoFactorSecretHex,
+        user.twoFactorIvHex,
+        user.twoFactorAuthTagHex
+      );
+
+      if (user.twoFactorEnabled) {
+        const tempToken = jwt.sign(
+          { id: user._id, mfaPending: true, setupRequired: false, rememberMe: !!rememberMe },
+          JWT_SECRET,
+          { expiresIn: '5m' }
+        );
+        return res.status(200).json({
+          success: true,
+          mfaRequired: true,
+          setupRequired: false,
+          tempToken,
+          message: 'Google 2FA verification challenge required.'
+        });
+      } else {
+        // 2FA has never been verified/enabled (first login setup)
+        const otpauth_url = `otpauth://totp/CryptoVault:${user.email}?secret=${secretBase32}&issuer=CryptoVault`;
+        const qrCodeUrl = await QRCode.toDataURL(otpauth_url);
+        const tempToken = jwt.sign(
+          { id: user._id, mfaPending: true, setupRequired: true, rememberMe: !!rememberMe },
+          JWT_SECRET,
+          { expiresIn: '5m' }
+        );
+        return res.status(200).json({
+          success: true,
+          mfaRequired: true,
+          setupRequired: true,
+          qrCode: qrCodeUrl,
+          secret: secretBase32,
+          tempToken,
+          message: 'Google 2FA security setup required.'
+        });
+      }
     }
 
-    const { token, refreshToken } = await createSession(user, req, res);
+    const { token } = await createSession(user, req, res, !!rememberMe);
 
     // Update last login
     user.lastLogin = Date.now();
@@ -183,7 +595,6 @@ exports.login = async (req, res, next) => {
     res.status(200).json({
       success: true,
       token,
-      refreshToken,
       user: {
         id: user._id,
         name: user.name,
@@ -229,7 +640,7 @@ exports.verifyMFA = async (req, res, next) => {
       secret,
       encoding: 'base32',
       token: code,
-      window: 1 // Allow 30 seconds clock drift
+      window: 10 // Allow clock drift
     });
 
     if (!verified) {
@@ -237,16 +648,19 @@ exports.verifyMFA = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid 2FA code. Access Denied.' });
     }
 
+    if (decoded.setupRequired) {
+      user.twoFactorEnabled = true;
+    }
+
     user.lastLogin = Date.now();
     await user.save();
-    await logActivity(user._id, 'Login Success', req);
+    await logActivity(user._id, 'Login Success (2FA Verified)', req);
 
-    const { token, refreshToken } = await createSession(user, req, res);
+    const { token } = await createSession(user, req, res, !!decoded.rememberMe);
 
     res.status(200).json({
       success: true,
       token,
-      refreshToken,
       user: {
         id: user._id,
         name: user.name,
@@ -266,7 +680,7 @@ exports.verifyMFA = async (req, res, next) => {
 exports.setup2FA = async (req, res, next) => {
   try {
     const user = await User.findById(req.user.id);
-    
+
     // Generate TOTP Secret key
     const secret = speakeasy.generateSecret({
       name: `CryptoVault:${user.email}`
@@ -274,11 +688,11 @@ exports.setup2FA = async (req, res, next) => {
 
     // Encrypt TOTP Secret key
     const cryptoData = cryptoService.encrypt(secret.base32);
-    
+
     user.twoFactorSecretHex = cryptoData.encryptedString;
     user.twoFactorIvHex = cryptoData.iv;
     user.twoFactorAuthTagHex = cryptoData.authTag;
-    
+
     await user.save();
 
     // Generate QR Code PNG
@@ -300,9 +714,9 @@ exports.setup2FA = async (req, res, next) => {
 exports.activate2FA = async (req, res, next) => {
   try {
     const { code } = req.body;
-    
+
     const user = await User.findById(req.user.id).select('+twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
-    
+
     if (!user.twoFactorSecretHex) {
       return res.status(400).json({ success: false, message: 'Setup Google 2FA first.' });
     }
@@ -317,7 +731,7 @@ exports.activate2FA = async (req, res, next) => {
       secret,
       encoding: 'base32',
       token: code,
-      window: 1
+      window: 10
     });
 
     if (!verified) {
@@ -364,7 +778,7 @@ exports.disable2FA = async (req, res, next) => {
         secret,
         encoding: 'base32',
         token: code,
-        window: 1
+        window: 10
       });
 
       if (!verified) {
@@ -429,11 +843,11 @@ exports.getProfile = async (req, res, next) => {
 };
 
 /**
- * Refresh expired JWT Access token using HTTP-only cookies and RTR
+ * Refresh expired JWT Access token using cookies
  */
 exports.refreshToken = async (req, res, next) => {
   try {
-    const plainRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    const plainRefreshToken = req.cookies?.refreshToken;
     if (!plainRefreshToken) {
       return res.status(401).json({ success: false, message: 'Refresh token credentials are required.' });
     }
@@ -459,23 +873,30 @@ exports.refreshToken = async (req, res, next) => {
     const newHashedRefreshToken = crypto.createHash('sha256').update(newPlainRefreshToken).digest('hex');
 
     session.hashedRefreshToken = newHashedRefreshToken;
-    session.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // Reset session timer
+    // Reset session timer based on current session duration
+    session.expiresAt = new Date(Date.now() + (session.expiresAt - session.createdAt));
     await session.save();
 
-    // Set new cookie
-    res.cookie('refreshToken', newPlainRefreshToken, {
+    // Check if the cookie was set with expiry (persistent)
+    const hasExpiry = req.body?.rememberMe || false; // Or deduce based on session age
+    const cookieOptions = {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000
-    });
+      sameSite: 'strict'
+    };
+    if (hasExpiry) {
+      cookieOptions.maxAge = 7 * 24 * 60 * 60 * 1000;
+    }
+
+    // Set new cookie
+    res.cookie('refreshToken', newPlainRefreshToken, cookieOptions);
 
     const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, { expiresIn: '15m' });
 
     res.status(200).json({
       success: true,
       token,
-      refreshToken: newPlainRefreshToken // Keep in body for older compatibility if needed
+      refreshToken: newPlainRefreshToken
     });
   } catch (error) {
     res.status(401).json({ success: false, message: 'Invalid or expired session refresh credentials.' });
@@ -508,19 +929,22 @@ exports.autoLogin = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'User node not found.' });
     }
 
+    // Check verification status
+    if (!user.isEmailVerified) {
+      return res.status(401).json({ success: false, message: 'Email address unverified.' });
+    }
+
     // Refresh Token Rotation (RTR) on auto-login
     const newPlainRefreshToken = crypto.randomBytes(40).toString('hex');
     const newHashedRefreshToken = crypto.createHash('sha256').update(newPlainRefreshToken).digest('hex');
 
     session.hashedRefreshToken = newHashedRefreshToken;
-    session.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await session.save();
 
     res.cookie('refreshToken', newPlainRefreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      sameSite: 'strict'
     });
 
     const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, { expiresIn: '15m' });
@@ -542,7 +966,7 @@ exports.autoLogin = async (req, res, next) => {
 };
 
 /**
- * Change master password (no 2FA/OTP check required)
+ * Change master password (no 2FA/OTP check required unless configured)
  */
 exports.changePassword = async (req, res, next) => {
   try {
@@ -554,6 +978,10 @@ exports.changePassword = async (req, res, next) => {
 
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ success: false, message: 'New passwords do not match.' });
+    }
+
+    if (!validatePasswordStrength(newPassword)) {
+      return res.status(400).json({ success: false, message: 'New password must contain at least 8 characters with uppercase, lowercase, digit, and special characters.' });
     }
 
     const user = await User.findById(req.user.id).select('+password +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
@@ -582,7 +1010,7 @@ exports.changePassword = async (req, res, next) => {
         secret,
         encoding: 'base32',
         token: twoFactorCode,
-        window: 1
+        window: 10
       });
 
       if (!verified) {
@@ -594,11 +1022,20 @@ exports.changePassword = async (req, res, next) => {
     user.password = newPassword;
     await user.save();
 
-    await logActivity(user._id, 'Password Changed', req);
+    // Revoke all active sessions
+    await Session.deleteMany({ userId: user._id });
+
+    res.clearCookie('refreshToken', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict'
+    });
+
+    await logActivity(user._id, 'Password Changed Successfully', req);
 
     res.status(200).json({
       success: true,
-      message: 'Master Access password updated successfully.'
+      message: 'Master Access password updated successfully. Please log in again.'
     });
   } catch (error) {
     next(error);
@@ -615,10 +1052,9 @@ exports.forgotPassword = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Registered email address is required.' });
     }
 
-    // Keep generic response format: "If that email is registered, a password reset code has been sent."
     const genericResponseMsg = 'If that email is registered, a password reset code has been sent.';
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.toLowerCase() });
     if (!user) {
       return res.status(200).json({
         success: true,
@@ -628,10 +1064,9 @@ exports.forgotPassword = async (req, res, next) => {
 
     // Generate secure 6-digit OTP code
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    console.log('OTP generated');
     user.resetPasswordOTP = crypto.createHash('sha256').update(otp).digest('hex');
     user.resetPasswordOTPExpire = Date.now() + 15 * 60 * 1000; // 15 minutes expiry
-    user.resetPasswordAttempts = 0;
+    user.resetPasswordAttempts = 0; // Reset previous attempts
 
     await user.save();
 
@@ -644,206 +1079,15 @@ exports.forgotPassword = async (req, res, next) => {
 
     const emailHtml = `<!DOCTYPE html>
 <html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Password Reset Verification</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background-color: #0b0f12;
-      color: #e5e2e1;
-      margin: 0;
-      padding: 0;
-    }
-    .wrapper {
-      width: 100%;
-      background-color: #0b0f12;
-      padding: 40px 0;
-    }
-    .container {
-      max-width: 500px;
-      margin: 0 auto;
-      background-color: #111518;
-      border: 1px solid #1f272a;
-      border-radius: 12px;
-      padding: 30px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-    }
-    .header {
-      text-align: center;
-      margin-bottom: 30px;
-      border-bottom: 1px solid #1f272a;
-      padding-bottom: 20px;
-    }
-    .brand-title {
-      font-size: 24px;
-      font-weight: bold;
-      color: #00f5ff;
-      letter-spacing: -0.5px;
-      margin: 0;
-    }
-    .brand-subtitle {
-      font-size: 10px;
-      color: #849495;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-top: 5px;
-    }
-    .title {
-      font-size: 20px;
-      font-weight: 600;
-      color: #ffffff;
-      margin-top: 20px;
-      margin-bottom: 0;
-    }
-    .greeting {
-      font-size: 15px;
-      line-height: 1.5;
-      margin-bottom: 20px;
-      color: #ffffff;
-    }
-    .content-text {
-      font-size: 14px;
-      line-height: 1.6;
-      color: #a4b4b5;
-      margin-bottom: 35px;
-    }
-    .otp-card {
-      background-color: #161c20;
-      border: 1px dashed #00f5ff;
-      border-radius: 8px;
-      padding: 24px;
-      text-align: center;
-      margin-bottom: 35px;
-    }
-    .otp-label {
-      font-size: 11px;
-      color: #849495;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      margin-bottom: 10px;
-    }
-    .otp-code {
-      font-size: 36px;
-      font-weight: bold;
-      color: #00f5ff;
-      letter-spacing: 4px;
-      margin: 0;
-    }
-    .otp-expires {
-      font-size: 11px;
-      color: #849495;
-      margin-top: 10px;
-    }
-    .notice-box {
-      background-color: rgba(255, 51, 102, 0.05);
-      border: 1px solid rgba(255, 51, 102, 0.2);
-      border-radius: 8px;
-      padding: 16px;
-      margin-bottom: 30px;
-    }
-    .notice-title {
-      font-size: 13px;
-      font-weight: bold;
-      color: #ff3366;
-      margin-bottom: 8px;
-    }
-    .notice-list {
-      margin: 0;
-      padding-left: 18px;
-      font-size: 12px;
-      color: #ffb3c6;
-      line-height: 1.6;
-    }
-    .info-table {
-      width: 100%;
-      border-top: 1px solid #1f272a;
-      padding-top: 20px;
-      margin-bottom: 30px;
-      font-size: 12px;
-      color: #849495;
-    }
-    .info-row {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 6px;
-    }
-    .info-value {
-      color: #ffffff;
-      font-weight: 500;
-    }
-    .footer {
-      text-align: center;
-      font-size: 11px;
-      color: #556263;
-      line-height: 1.6;
-      border-top: 1px solid #1f272a;
-      padding-top: 20px;
-      margin-top: 40px;
-    }
-    .support-link {
-      color: #00f5ff;
-      text-decoration: none;
-    }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="container">
-      <div class="header">
-        <h1 class="brand-title">CryptoVault</h1>
-        <div class="brand-subtitle">AI-Powered Blockchain Wallet & Security Platform</div>
-        <h2 class="title">Password Reset Verification</h2>
-      </div>
-      
-      <div class="greeting">Hello <span style="color: #00f5ff; font-weight: bold;">${userName}</span>,</div>
-      
-      <p class="content-text">
-        We received a request to reset the password for your CryptoVault account. 
-        If you made this request, please use the secure one-time verification code below to authorize the changes.
-      </p>
-      
-      <div class="otp-card">
-        <div class="otp-label">Verification Code</div>
-        <div class="otp-code">${otp}</div>
-        <div class="otp-expires">Valid for 15 minutes</div>
-      </div>
-      
-      <div class="notice-box">
-        <div class="notice-title">🔒 Security Notice</div>
-        <ul class="notice-list">
-          <li>Never share this verification code with anyone.</li>
-          <li>CryptoVault staff will never ask for your verification code.</li>
-          <li>If you did not request this password reset, please ignore this email. Your credentials remain safe.</li>
-        </ul>
-      </div>
-      
-      <div class="info-table">
-        <div class="info-row">
-          <span>Request Time:</span>
-          <span class="info-value">${reqTime}</span>
-        </div>
-        <div class="info-row">
-          <span>Device / Browser:</span>
-          <span class="info-value">${device} / ${browser}</span>
-        </div>
-        <div class="info-row">
-          <span>IP Address:</span>
-          <span class="info-value">${ip}</span>
-        </div>
-      </div>
-      
-      <div class="content-text" style="text-align: center; font-size: 12px; margin-bottom: 0;">
-        Need help? Contact <a href="mailto:support@santo-ken.me" class="support-link">support@santo-ken.me</a> or visit <a href="https://www.santo-ken.me" target="_blank" class="support-link">santo-ken.me</a>.
-      </div>
-      
-      <div class="footer">
-        © 2026 CryptoVault • Secure Blockchain Wallet Platform<br>
-        Powered by AI Security & Blockchain Intelligence<br>
-        This is an automated security transmission. Please do not reply directly.
-      </div>
+<body style="background-color: #0b0f12; color: #e5e2e1; font-family: sans-serif; padding: 20px;">
+  <div style="max-width: 500px; margin: 0 auto; background-color: #111518; border: 1px solid #1f272a; padding: 30px; border-radius: 12px;">
+    <h2 style="color: #00f5ff; text-align: center;">Password Reset Request</h2>
+    <p>Hello ${userName},</p>
+    <p>Please use the following verification code to reset your password:</p>
+    <div style="text-align: center; background-color: #161c20; border: 1px dashed #00f5ff; padding: 20px; border-radius: 8px; font-size: 32px; font-weight: bold; color: #00f5ff; letter-spacing: 4px; margin: 20px 0;">
+      ${otp}
     </div>
+    <p style="font-size: 11px; color: #849495;">Valid for 15 minutes. IP Address requesting: ${ip} on ${device}/${browser}.</p>
   </div>
 </body>
 </html>`;
@@ -880,9 +1124,13 @@ exports.resetPasswordOtp = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Passwords do not match.' });
     }
 
-    const user = await User.findOne({ email }).select('+resetPasswordOTP +resetPasswordOTPExpire +resetPasswordAttempts +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
+    if (!validatePasswordStrength(password)) {
+      return res.status(400).json({ success: false, message: 'Password must contain at least 8 characters with uppercase, lowercase, digit, and special characters.' });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() }).select('+resetPasswordOTP +resetPasswordOTPExpire +resetPasswordAttempts +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
     if (!user) {
-      return res.status(400).json({ success: false, message: 'Invalid or expired verification code.' });
+      return res.status(400).json({ success: false, message: 'Invalid verification parameters.' });
     }
 
     // Protect against brute-force attacks by limiting attempts
@@ -947,19 +1195,6 @@ exports.resetPasswordOtp = async (req, res, next) => {
       sameSite: 'strict'
     });
 
-    // Send confirmation email
-    const emailText = `Hello,
-
-Your password has been changed successfully.
-
-If you did not perform this action, please contact support immediately.`;
-
-    await emailService.sendEmail({
-      to: user.email,
-      subject: 'NEON_WALLET - Password Changed Successfully',
-      text: emailText
-    });
-
     await logActivity(user._id, 'Password Reset Success (OTP Verified)', req);
 
     res.status(200).json({
@@ -985,6 +1220,10 @@ exports.resetPassword = async (req, res, next) => {
 
     if (password !== confirmPassword) {
       return res.status(400).json({ success: false, message: 'Passwords do not match.' });
+    }
+
+    if (!validatePasswordStrength(password)) {
+      return res.status(400).json({ success: false, message: 'Password must contain at least 8 characters with uppercase, lowercase, digit, and special characters.' });
     }
 
     const resetPasswordToken = crypto.createHash('sha256').update(token).digest('hex');
@@ -1018,7 +1257,7 @@ exports.resetPassword = async (req, res, next) => {
         secret,
         encoding: 'base32',
         token: twoFactorCode,
-        window: 1
+        window: 10
       });
 
       if (!verified) {
@@ -1040,19 +1279,6 @@ exports.resetPassword = async (req, res, next) => {
       sameSite: 'strict'
     });
 
-    // Send confirmation email
-    const emailText = `Hello,
-
-Your password has been changed successfully.
-
-If you did not perform this action, please contact support immediately.`;
-
-    await emailService.sendEmail({
-      to: user.email,
-      subject: 'NEON_WALLET - Password Changed Successfully',
-      text: emailText
-    });
-
     await logActivity(user._id, 'Password Reset Success', req);
 
     res.status(200).json({
@@ -1065,14 +1291,18 @@ If you did not perform this action, please contact support immediately.`;
 };
 
 /**
- * Logout the user, delete the session, and clear cookies
+ * Logout the user, delete all sessions, and clear cookies
  */
 exports.logout = async (req, res, next) => {
   try {
     const plainRefreshToken = req.cookies?.refreshToken;
     if (plainRefreshToken) {
       const hashedRefreshToken = crypto.createHash('sha256').update(plainRefreshToken).digest('hex');
-      await Session.deleteOne({ hashedRefreshToken });
+      const session = await Session.findOne({ hashedRefreshToken });
+      if (session) {
+        // Invalidate all active sessions for this user node
+        await Session.deleteMany({ userId: session.userId });
+      }
     }
 
     res.clearCookie('refreshToken', {
@@ -1083,7 +1313,7 @@ exports.logout = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Logged out successfully.'
+      message: 'Logged out from all active sessions successfully.'
     });
   } catch (error) {
     next(error);
@@ -1105,13 +1335,16 @@ exports.recoverAccount = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Passwords do not match.' });
     }
 
-    const user = await User.findOne({ email }).select('+recoveryMnemonicHash +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
+    if (!validatePasswordStrength(newPassword)) {
+      return res.status(400).json({ success: false, message: 'New password must contain at least 8 characters with uppercase, lowercase, digit, and special characters.' });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() }).select('+recoveryMnemonicHash +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
     if (!user) {
       return res.status(404).json({ success: false, message: 'No registered account found with that email identifier.' });
     }
 
     // Verify recovery phrase mnemonic hash
-    const bcrypt = require('bcrypt');
     const isMnemonicMatch = await bcrypt.compare(mnemonic.trim().toLowerCase(), user.recoveryMnemonicHash);
     if (!isMnemonicMatch) {
       return res.status(400).json({ success: false, message: 'Invalid recovery mnemonic phrase.' });
@@ -1138,7 +1371,7 @@ exports.recoverAccount = async (req, res, next) => {
         secret,
         encoding: 'base32',
         token: twoFactorCode,
-        window: 1
+        window: 10
       });
 
       if (!verified) {
@@ -1158,6 +1391,48 @@ exports.recoverAccount = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Master access password reset successfully. You can now log in using your new credentials.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Developer Diagnostics Endpoint (strictly blocked in production)
+ */
+exports.getDiagnostics = async (req, res, next) => {
+  try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ success: false, message: 'Diagnostics page is disabled in production mode.' });
+    }
+
+    const user = await User.findById(req.user.id);
+    const activeWallet = await Wallet.findOne({ userId: req.user.id, isDefault: true });
+
+    // Retrieve active session expiry
+    const plainRefreshToken = req.cookies?.refreshToken;
+    let sessionExpiration = 'N/A';
+    if (plainRefreshToken) {
+      const hashedRefreshToken = crypto.createHash('sha256').update(plainRefreshToken).digest('hex');
+      const session = await Session.findOne({ hashedRefreshToken });
+      if (session) {
+        sessionExpiration = session.expiresAt;
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      diagnostics: {
+        authenticationStatus: 'Authenticated',
+        sessionStatus: 'Active',
+        jwtValidity: 'Valid (Expires 15m)',
+        mongoUserId: user._id,
+        linkedWalletId: activeWallet ? activeWallet._id : 'None',
+        walletAddress: activeWallet ? activeWallet.address : 'None',
+        twoFactorEnabled: user.twoFactorEnabled,
+        lastLogin: user.lastLogin || 'N/A',
+        sessionExpiration
+      }
     });
   } catch (error) {
     next(error);

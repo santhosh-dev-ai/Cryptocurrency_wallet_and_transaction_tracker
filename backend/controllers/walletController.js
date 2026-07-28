@@ -1,10 +1,10 @@
-const { ethers } = require('ethers');
+const { ethers, Mnemonic, HDNodeWallet } = require('ethers');
+const crypto = require('crypto');
 const Wallet = require('../models/Wallet');
 const User = require('../models/User');
 const Portfolio = require('../models/Portfolio');
 const cryptoService = require('../services/cryptoService');
 const blockchainService = require('../services/blockchainService');
-const speakeasy = require('speakeasy');
 
 /**
  * Helper to log activity
@@ -27,22 +27,33 @@ exports.createWallet = async (req, res, next) => {
     const { label, network } = req.body;
     const net = network || 'sepolia';
 
-    // Create random wallet using ethers.js
-    const randomWallet = ethers.Wallet.createRandom();
-    const address = randomWallet.address;
-    const privateKey = randomWallet.privateKey;
-    const mnemonic = randomWallet.mnemonic.phrase;
+    // 1. Generate Mnemonic
+    const entropy = crypto.randomBytes(16);
+    const phrase = Mnemonic.entropyToPhrase(entropy);
 
-    // Encrypt Private Key
+    // 2. Derive HD Node Wallet (BIP39/BIP44 default path m/44'/60'/0'/0/0)
+    const hdNode = HDNodeWallet.fromPhrase(phrase);
+    const address = hdNode.address.toLowerCase();
+    const privateKey = hdNode.privateKey;
+    const publicKey = hdNode.publicKey;
+
+    // 3. Encrypt Private Key
     const encResult = cryptoService.encrypt(privateKey);
 
-    // Save to Database
+    // 4. Create Recovery Fingerprint (SHA-256 of normalized phrase)
+    const recoveryFingerprint = crypto.createHash('sha256').update(phrase.trim().toLowerCase()).digest('hex');
+
+    // 5. Save to Database
     const wallet = await Wallet.create({
       userId: req.user.id,
       address,
       encryptedPrivateKey: encResult.encryptedString,
       iv: encResult.iv,
       authTag: encResult.authTag,
+      publicKey,
+      recoveryFingerprint,
+      walletType: 'generated',
+      status: 'active', // Active immediately since user is already authenticated & verified
       network: net,
       label: label || 'My Secure Vault'
     });
@@ -60,7 +71,7 @@ exports.createWallet = async (req, res, next) => {
         balance: wallet.balance,
         isDefault: wallet.isDefault
       },
-      seedPhrase: mnemonic // ONLY RETURNED ONCE ON CREATION FOR SECURE BACKUP
+      seedPhrase: phrase // Returned only once on generation
     });
   } catch (error) {
     next(error);
@@ -81,15 +92,28 @@ exports.importWallet = async (req, res, next) => {
 
     let derivedWallet = null;
     const cleanInput = keyOrMnemonic.trim();
+    let isMnemonic = false;
+
+    // Check if mnemonic word count is valid
+    const words = cleanInput.split(/\s+/);
+    if (words.length > 1) {
+      isMnemonic = true;
+      if (words.length !== 12 && words.length !== 15 && words.length !== 18 && words.length !== 21 && words.length !== 24) {
+        return res.status(400).json({ success: false, message: 'Mnemonic recovery phrase must contain 12, 15, 18, 21, or 24 words.' });
+      }
+      if (!Mnemonic.isValidMnemonic(cleanInput)) {
+        return res.status(400).json({ success: false, message: 'Invalid BIP39 mnemonic recovery phrase checksum.' });
+      }
+    }
 
     try {
-      // 1. Try to import as Private Key
-      if (cleanInput.startsWith('0x') || cleanInput.length === 64) {
+      if (isMnemonic) {
+        // Derive wallet from seed phrase (BIP39/BIP44)
+        derivedWallet = HDNodeWallet.fromPhrase(cleanInput);
+      } else {
+        // Try importing as private key
         const pk = cleanInput.startsWith('0x') ? cleanInput : `0x${cleanInput}`;
         derivedWallet = new ethers.Wallet(pk);
-      } else {
-        // 2. Try as Mnemonic (ethers v6 syntax)
-        derivedWallet = ethers.Wallet.fromPhrase(cleanInput);
       }
     } catch (e) {
       return res.status(400).json({
@@ -98,11 +122,18 @@ exports.importWallet = async (req, res, next) => {
       });
     }
 
-    const address = derivedWallet.address;
+    const address = derivedWallet.address.toLowerCase();
     const privateKey = derivedWallet.privateKey;
+    const publicKey = derivedWallet.publicKey;
+
+    // Generate recovery fingerprint if mnemonic
+    let recoveryFingerprint = undefined;
+    if (isMnemonic) {
+      recoveryFingerprint = crypto.createHash('sha256').update(cleanInput.toLowerCase()).digest('hex');
+    }
 
     // Check if wallet already registered in user's profile
-    const existing = await Wallet.findOne({ userId: req.user.id, address: address.toLowerCase(), network: net });
+    const existing = await Wallet.findOne({ userId: req.user.id, address, network: net });
     if (existing) {
       return res.status(400).json({ success: false, message: 'Wallet address is already imported under this network.' });
     }
@@ -115,6 +146,10 @@ exports.importWallet = async (req, res, next) => {
       encryptedPrivateKey: encResult.encryptedString,
       iv: encResult.iv,
       authTag: encResult.authTag,
+      publicKey,
+      recoveryFingerprint,
+      walletType: isMnemonic ? 'imported' : 'imported',
+      status: 'active',
       network: net,
       label: label || 'Imported Wallet'
     });
@@ -150,19 +185,24 @@ exports.connectWallet = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please provide a valid Ethereum wallet address.' });
     }
 
+    const addressLower = address.toLowerCase();
+
     // Check if already tracking
-    const existing = await Wallet.findOne({ userId: req.user.id, address: address.toLowerCase(), network: net });
+    const existing = await Wallet.findOne({ userId: req.user.id, address: addressLower, network: net });
     if (existing) {
       return res.status(400).json({ success: false, message: 'This wallet address is already tracked.' });
     }
 
-    // Connect wallet in watch mode (we generate a dummy blank encKey indicating watch-only)
+    // Connect wallet in watch mode (we generate dummy details indicating watch-only)
     const wallet = await Wallet.create({
       userId: req.user.id,
-      address,
+      address: addressLower,
       encryptedPrivateKey: 'WATCH_ONLY',
       iv: 'WATCH_ONLY',
       authTag: 'WATCH_ONLY',
+      publicKey: 'WATCH_ONLY',
+      walletType: 'watch-only',
+      status: 'active',
       network: net,
       label: label || 'Watch-Only Node'
     });
@@ -197,20 +237,31 @@ exports.getWallets = async (req, res, next) => {
     // Sync balances concurrently
     const syncedWallets = await Promise.all(
       wallets.map(async (wallet) => {
-        const balance = await blockchainService.getBalance(wallet.address);
-        
-        // Save balance cache silently in database
-        wallet.balance = balance;
-        await wallet.save();
+        let balance = wallet.balance;
+        let balanceStatus = 'synced';
+        let balanceError = null;
+
+        try {
+          balance = await blockchainService.getBalance(wallet.address);
+          wallet.balance = balance;
+          await wallet.save();
+        } catch (err) {
+          console.error(`Failed to sync balance for wallet ${wallet.address}:`, err.message);
+          balanceStatus = 'offline';
+          balanceError = 'Live data unavailable: RPC connection offline';
+        }
 
         return {
           id: wallet._id,
           address: wallet.address,
           network: wallet.network,
           label: wallet.label,
-          balance: wallet.balance,
+          balance: balance,
+          balanceStatus,
+          balanceError,
           isDefault: wallet.isDefault,
-          isWatchOnly: wallet.encryptedPrivateKey === 'WATCH_ONLY'
+          isWatchOnly: wallet.walletType === 'watch-only',
+          createdAt: wallet.createdAt
         };
       })
     );
@@ -229,41 +280,17 @@ exports.getWallets = async (req, res, next) => {
  */
 exports.exportWallet = async (req, res, next) => {
   try {
-    const { walletId, password, twoFactorCode } = req.body;
+    const { walletId, password } = req.body;
 
     if (!walletId || !password) {
       return res.status(400).json({ success: false, message: 'Wallet identification and access key are required.' });
     }
 
     // Verify Password
-    const user = await User.findById(req.user.id).select('+password +twoFactorSecretHex +twoFactorIvHex +twoFactorAuthTagHex');
+    const user = await User.findById(req.user.id).select('+password');
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
       return res.status(401).json({ success: false, message: 'Invalid password. Key export unauthorized.' });
-    }
-
-    // Verify 2FA if active
-    if (user.twoFactorEnabled) {
-      if (!twoFactorCode) {
-        return res.status(400).json({ success: false, message: 'Google 2FA verification code is required for key export.' });
-      }
-
-      const secret = cryptoService.decrypt(
-        user.twoFactorSecretHex,
-        user.twoFactorIvHex,
-        user.twoFactorAuthTagHex
-      );
-
-      const verified = speakeasy.totp.verify({
-        secret,
-        encoding: 'base32',
-        token: twoFactorCode,
-        window: 1
-      });
-
-      if (!verified) {
-        return res.status(400).json({ success: false, message: 'Invalid Google 2FA verification code.' });
-      }
     }
 
     const wallet = await Wallet.findOne({ _id: walletId, userId: req.user.id });
@@ -271,7 +298,7 @@ exports.exportWallet = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Wallet node not found.' });
     }
 
-    if (wallet.encryptedPrivateKey === 'WATCH_ONLY') {
+    if (wallet.walletType === 'watch-only' || wallet.encryptedPrivateKey === 'WATCH_ONLY') {
       return res.status(400).json({ success: false, message: 'Cannot export key for a Watch-Only node.' });
     }
 
@@ -300,8 +327,8 @@ exports.exportWallet = async (req, res, next) => {
 exports.renameWallet = async (req, res, next) => {
   try {
     const { label } = req.body;
-    if (!label) {
-      return res.status(400).json({ success: false, message: 'Wallet label is required.' });
+    if (!label || typeof label !== 'string' || label.trim().length === 0 || label.trim().length > 30) {
+      return res.status(400).json({ success: false, message: 'Wallet label must be between 1 and 30 characters.' });
     }
 
     const wallet = await Wallet.findOne({ _id: req.params.id, userId: req.user.id });
@@ -309,8 +336,10 @@ exports.renameWallet = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Wallet node not found.' });
     }
 
-    wallet.label = label;
+    wallet.label = label.trim();
     await wallet.save();
+
+    await logUserActivity(req.user.id, 'Wallet Renamed', req);
 
     res.status(200).json({
       success: true,
@@ -322,7 +351,7 @@ exports.renameWallet = async (req, res, next) => {
         label: wallet.label,
         balance: wallet.balance,
         isDefault: wallet.isDefault,
-        isWatchOnly: wallet.encryptedPrivateKey === 'WATCH_ONLY'
+        isWatchOnly: wallet.walletType === 'watch-only'
       }
     });
   } catch (error) {
@@ -340,11 +369,13 @@ exports.setDefaultWallet = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Wallet node not found.' });
     }
 
-    // Reset other user wallets for this user to isDefault: false
+    // Reset other user wallets to isDefault: false
     await Wallet.updateMany({ userId: req.user.id }, { isDefault: false });
 
     wallet.isDefault = true;
     await wallet.save();
+
+    await logUserActivity(req.user.id, 'Primary Wallet Changed', req);
 
     res.status(200).json({
       success: true,
@@ -356,7 +387,7 @@ exports.setDefaultWallet = async (req, res, next) => {
         label: wallet.label,
         balance: wallet.balance,
         isDefault: wallet.isDefault,
-        isWatchOnly: wallet.encryptedPrivateKey === 'WATCH_ONLY'
+        isWatchOnly: wallet.walletType === 'watch-only'
       }
     });
   } catch (error) {
@@ -365,18 +396,50 @@ exports.setDefaultWallet = async (req, res, next) => {
 };
 
 /**
- * Delete a connected/watch wallet
+ * Delete a wallet with password check
  */
 exports.deleteWallet = async (req, res, next) => {
   try {
-    const wallet = await Wallet.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+    const { password } = req.body;
+
+    if (!password) {
+      return res.status(400).json({ success: false, message: 'Access password verification is required.' });
+    }
+
+    // Verify Password
+    const user = await User.findById(req.user.id).select('+password');
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: 'Invalid password. Deletion unauthorized.' });
+    }
+
+    const wallet = await Wallet.findOne({ _id: req.params.id, userId: req.user.id });
     if (!wallet) {
       return res.status(404).json({ success: false, message: 'Wallet node not found.' });
     }
 
+    // Deletion Rules: Prevent deleting last remaining wallet
+    const allWallets = await Wallet.find({ userId: req.user.id });
+    if (allWallets.length <= 1) {
+      return res.status(400).json({ success: false, message: 'Cannot delete the last remaining wallet. CryptoVault requires at least one active wallet.' });
+    }
+
+    await Wallet.deleteOne({ _id: req.params.id });
+
+    // Assign another wallet as default if deleted wallet was primary
+    if (wallet.isDefault) {
+      const remaining = await Wallet.findOne({ userId: req.user.id });
+      if (remaining) {
+        remaining.isDefault = true;
+        await remaining.save();
+      }
+    }
+
+    await logUserActivity(req.user.id, 'Wallet Deleted', req);
+
     res.status(200).json({
       success: true,
-      message: 'Wallet deleted successfully.'
+      message: 'Wallet successfully deleted.'
     });
   } catch (error) {
     next(error);
